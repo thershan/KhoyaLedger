@@ -289,9 +289,37 @@ public class MobileApiController : ControllerBase
         if (string.IsNullOrWhiteSpace(dto.FarmerCode) || string.IsNullOrWhiteSpace(dto.Name))
             return BadRequest(new { message = "Farmer code and name are required." });
 
-        var exists = await _db.Farmers.AnyAsync(f => f.FarmerCode == dto.FarmerCode.Trim());
-        if (exists)
-            return BadRequest(new { message = $"Farmer code '{dto.FarmerCode}' already exists." });
+        var code = dto.FarmerCode.Trim();
+        var existing = await _db.Farmers.FirstOrDefaultAsync(f => f.FarmerCode == code);
+        if (existing != null)
+        {
+            if (existing.IsActive)
+                return BadRequest(new { message = $"Farmer code '{code}' already exists." });
+
+            // Reactivate soft-deleted farmer with updated details
+            if (!Enum.TryParse<MilkType>(dto.MilkType, true, out var reactivateMilkType))
+                reactivateMilkType = MilkType.Buffalo;
+
+            existing.Name = dto.Name.Trim();
+            existing.Village = dto.Village?.Trim() ?? string.Empty;
+            existing.Mobile = dto.Mobile?.Trim() ?? string.Empty;
+            existing.MilkType = reactivateMilkType;
+            existing.IsActive = true;
+            existing.UpdatedAt = DateTimeOffset.UtcNow;
+            await _db.SaveChangesAsync();
+
+            return Ok(new
+            {
+                existing.Id,
+                existing.FarmerCode,
+                existing.Name,
+                existing.Village,
+                mobile = existing.Mobile,
+                milkType = existing.MilkType.ToString(),
+                existing.AdvanceBalance,
+                existing.MilkPayable
+            });
+        }
 
         if (!Enum.TryParse<MilkType>(dto.MilkType, true, out var milkType))
             milkType = MilkType.Buffalo;

@@ -158,7 +158,7 @@ button, input, select {
   top: 72px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 90;
+  z-index: 200;
   max-width: 440px;
   width: calc(100% - 32px);
   padding: 10px 14px;

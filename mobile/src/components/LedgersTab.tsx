@@ -20,6 +20,8 @@ export const LedgersTab: React.FC<Props> = ({ lang, isOwner, farmers, slips, onR
 
   // Add Farmer Modal
   const [showAddFarmer, setShowAddFarmer] = useState(false);
+  const [farmerError, setFarmerError] = useState('');
+  const [savingFarmer, setSavingFarmer] = useState(false);
   const [newFarmer, setNewFarmer] = useState({
     farmerCode: '',
     name: '',
@@ -84,6 +86,8 @@ export const LedgersTab: React.FC<Props> = ({ lang, isOwner, farmers, slips, onR
 
   const handleCreateFarmer = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFarmerError('');
+    setSavingFarmer(true);
     try {
       await api.createFarmer(newFarmer);
       notify('Farmer added!');
@@ -91,7 +95,11 @@ export const LedgersTab: React.FC<Props> = ({ lang, isOwner, farmers, slips, onR
       setNewFarmer({ farmerCode: '', name: '', village: '', mobile: '', milkType: 'Buffalo' });
       onRefresh();
     } catch (err: any) {
-      notify(err.message, 'error');
+      const msg = err.message || 'Failed to add farmer';
+      setFarmerError(msg);
+      notify(msg, 'error');
+    } finally {
+      setSavingFarmer(false);
     }
   };
 
@@ -267,7 +275,14 @@ export const LedgersTab: React.FC<Props> = ({ lang, isOwner, farmers, slips, onR
       {/* FARMERS (OWNER ONLY) */}
       {isOwner && subTab === 'farmers' && (
         <>
-          <button type="button" className="btn-primary btn-blue" onClick={() => setShowAddFarmer(true)}>
+          <button
+            type="button"
+            className="btn-primary btn-blue"
+            onClick={() => {
+              setFarmerError('');
+              setShowAddFarmer(true);
+            }}
+          >
             <UserPlus size={17} /> Add New Farmer
           </button>
 
@@ -434,6 +449,21 @@ export const LedgersTab: React.FC<Props> = ({ lang, isOwner, farmers, slips, onR
         <div className="modal-backdrop" onClick={() => setShowAddFarmer(false)}>
           <form className="modal-card" onClick={(e) => e.stopPropagation()} onSubmit={handleCreateFarmer}>
             <h3 style={{ marginBottom: 12 }}>Add Farmer</h3>
+            {farmerError && (
+              <div
+                style={{
+                  background: 'var(--rose-soft)',
+                  color: 'var(--rose)',
+                  padding: '8px 10px',
+                  borderRadius: 9,
+                  fontSize: 12,
+                  fontWeight: 700,
+                  marginBottom: 10,
+                }}
+              >
+                {farmerError}
+              </div>
+            )}
             <div className="grid-2 form-group">
               <div>
                 <label className="form-label">Code</label>
@@ -484,8 +514,8 @@ export const LedgersTab: React.FC<Props> = ({ lang, isOwner, farmers, slips, onR
                 />
               </div>
             </div>
-            <button type="submit" className="btn-primary">
-              Save Farmer
+            <button type="submit" className="btn-primary" disabled={savingFarmer}>
+              {savingFarmer ? 'Saving...' : 'Save Farmer'}
             </button>
           </form>
         </div>

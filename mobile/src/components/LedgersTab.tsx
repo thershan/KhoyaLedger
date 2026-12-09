@@ -232,20 +232,20 @@ export const LedgersTab: React.FC<Props> = ({ lang, isOwner, farmers, slips, onR
                 <div className="mini-grid">
                   <div>
                     <span className="lbl">Litres</span>
-                    <span className="val">{s.litres.toFixed(1)}</span>
+                    <span className="val">{Number(s.litres ?? 0).toFixed(1)}</span>
                   </div>
                   <div>
                     <span className="lbl">Fat %</span>
-                    <span className="val">{s.fat.toFixed(1)}</span>
+                    <span className="val">{Number(s.fat ?? 0).toFixed(1)}</span>
                   </div>
                   <div>
                     <span className="lbl">Rate</span>
-                    <span className="val">₹{s.appliedRate.toFixed(1)}</span>
+                    <span className="val">₹{Number(s.appliedRate ?? 0).toFixed(1)}</span>
                   </div>
                   <div>
                     <span className="lbl">Amount</span>
                     <span className="val" style={{ color: 'var(--emerald)' }}>
-                      ₹{s.grossValue.toFixed(0)}
+                      ₹{Number(s.grossValue ?? (s as any).grossMilkValue ?? 0).toFixed(0)}
                     </span>
                   </div>
                 </div>
@@ -303,8 +303,8 @@ export const LedgersTab: React.FC<Props> = ({ lang, isOwner, farmers, slips, onR
 
               <div className="row-between" style={{ marginTop: 10, paddingTop: 8, borderTop: '1px dashed var(--border)' }}>
                 <div style={{ fontSize: 12 }}>
-                  Adv: <strong style={{ color: 'var(--rose)' }}>₹{f.advanceBalance.toFixed(0)}</strong> · Pay:{' '}
-                  <strong style={{ color: 'var(--emerald)' }}>₹{f.milkPayable.toFixed(0)}</strong>
+                  Adv: <strong style={{ color: 'var(--rose)' }}>₹{Number(f.advanceBalance ?? 0).toFixed(0)}</strong> · Pay:{' '}
+                  <strong style={{ color: 'var(--emerald)' }}>₹{Number(f.milkPayable ?? 0).toFixed(0)}</strong>
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}>
                   <button type="button" className="btn-sm amber" onClick={() => setAdvanceFarmer(f)}>

@@ -516,7 +516,7 @@ public class MobileApiController : ControllerBase
                 c.Litres,
                 c.Fat,
                 c.AppliedRate,
-                c.GrossMilkValue,
+                grossValue = c.GrossMilkValue,
                 shift = c.Shift.ToString(),
                 status = c.Status.ToString()
             })

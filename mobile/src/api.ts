@@ -353,6 +353,30 @@ class ApiClient {
       body: JSON.stringify({ amount, mode }),
     });
   }
+
+  async getRates(): Promise<import('./types').RateSlab[]> {
+    if (this.offlineMode) return [];
+    return this.request('/api/mobile/rates');
+  }
+
+  async createRate(payload: {
+    milkType: string;
+    isFlat: boolean;
+    minFat?: number;
+    maxFat?: number;
+    rate: number;
+  }): Promise<void> {
+    if (this.offlineMode) return;
+    await this.request('/api/mobile/rates', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async deleteRate(id: number): Promise<void> {
+    if (this.offlineMode) return;
+    await this.request(`/api/mobile/rates/${id}`, { method: 'DELETE' });
+  }
 }
 
 export const api = new ApiClient();

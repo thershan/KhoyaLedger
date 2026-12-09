@@ -123,3 +123,13 @@ export interface SettlementPreview {
   advanceRecovered: number;
   netPayable: number;
 }
+
+export interface RateSlab {
+  id: number;
+  milkType: string;
+  isFlat: boolean;
+  flatRate: number | null;
+  minFat: number | null;
+  maxFat: number | null;
+  rate: number | null;
+}

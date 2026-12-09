@@ -248,11 +248,18 @@ export const localDb = {
     save(db);
   },
 
-  previewRate(milkType: string, fat: number): { rate: number; slabId: number | null } {
+  previewRate(milkType: string, fat: number): { rate: number; slabId: number | null; isFlat?: boolean; minFat?: number | null; maxFat?: number | null } {
     if (milkType === 'Buffalo') {
-      return { rate: Math.round((42 + Math.max(0, fat - 6) * 4) * 100) / 100, slabId: 1 };
+      if (fat < 5.0) return { rate: 38, slabId: 1, isFlat: false, minFat: 0, maxFat: 4.99 };
+      if (fat < 6.0) return { rate: 44, slabId: 2, isFlat: false, minFat: 5.0, maxFat: 5.99 };
+      if (fat < 7.0) return { rate: 52, slabId: 3, isFlat: false, minFat: 6.0, maxFat: 6.99 };
+      if (fat < 8.0) return { rate: 60, slabId: 4, isFlat: false, minFat: 7.0, maxFat: 7.99 };
+      return { rate: 68, slabId: 5, isFlat: false, minFat: 8.0, maxFat: 15.0 };
     }
-    return { rate: Math.round((32 + Math.max(0, fat - 3.5) * 3) * 100) / 100, slabId: 2 };
+    if (fat < 3.5) return { rate: 28, slabId: 6, isFlat: false, minFat: 0, maxFat: 3.49 };
+    if (fat < 4.5) return { rate: 34, slabId: 7, isFlat: false, minFat: 3.5, maxFat: 4.49 };
+    if (fat < 5.5) return { rate: 40, slabId: 8, isFlat: false, minFat: 4.5, maxFat: 5.49 };
+    return { rate: 46, slabId: 9, isFlat: false, minFat: 5.5, maxFat: 15.0 };
   },
 
   saveCollection(payload: { farmerId: number; litres: number; fat: number; shift: string; autoPost: boolean }): CollectionSlip {

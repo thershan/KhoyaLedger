@@ -74,18 +74,24 @@ public static class SeedData
             });
         }
 
-        // Demo rate slab: flat ₹42/L Buffalo from 2024-01-01
-        if (!await db.MilkRateSlabs.AnyAsync())
+        // Seed default fat-based rate slabs for Buffalo and Cow if none exist
+        if (!await db.MilkRateSlabs.AnyAsync(s => !s.IsFlat))
         {
-            db.MilkRateSlabs.Add(new MilkRateSlab
-            {
-                MilkType = MilkType.Buffalo,
-                IsFlat = true,
-                FlatRate = 42m,
-                EffectiveFrom = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-                EffectiveTo = null,
-                CreatedByUserId = ownerUser?.Id ?? string.Empty
-            });
+            var effFrom = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            var creatorId = ownerUser?.Id ?? string.Empty;
+            db.MilkRateSlabs.AddRange(
+                // Buffalo fat slabs
+                new MilkRateSlab { MilkType = MilkType.Buffalo, IsFlat = false, MinFat = 0m, MaxFat = 4.99m, Rate = 38m, EffectiveFrom = effFrom, CreatedByUserId = creatorId },
+                new MilkRateSlab { MilkType = MilkType.Buffalo, IsFlat = false, MinFat = 5.0m, MaxFat = 5.99m, Rate = 44m, EffectiveFrom = effFrom, CreatedByUserId = creatorId },
+                new MilkRateSlab { MilkType = MilkType.Buffalo, IsFlat = false, MinFat = 6.0m, MaxFat = 6.99m, Rate = 52m, EffectiveFrom = effFrom, CreatedByUserId = creatorId },
+                new MilkRateSlab { MilkType = MilkType.Buffalo, IsFlat = false, MinFat = 7.0m, MaxFat = 7.99m, Rate = 60m, EffectiveFrom = effFrom, CreatedByUserId = creatorId },
+                new MilkRateSlab { MilkType = MilkType.Buffalo, IsFlat = false, MinFat = 8.0m, MaxFat = 15.0m, Rate = 68m, EffectiveFrom = effFrom, CreatedByUserId = creatorId },
+                // Cow fat slabs
+                new MilkRateSlab { MilkType = MilkType.Cow, IsFlat = false, MinFat = 0m, MaxFat = 3.49m, Rate = 28m, EffectiveFrom = effFrom, CreatedByUserId = creatorId },
+                new MilkRateSlab { MilkType = MilkType.Cow, IsFlat = false, MinFat = 3.5m, MaxFat = 4.49m, Rate = 34m, EffectiveFrom = effFrom, CreatedByUserId = creatorId },
+                new MilkRateSlab { MilkType = MilkType.Cow, IsFlat = false, MinFat = 4.5m, MaxFat = 5.49m, Rate = 40m, EffectiveFrom = effFrom, CreatedByUserId = creatorId },
+                new MilkRateSlab { MilkType = MilkType.Cow, IsFlat = false, MinFat = 5.5m, MaxFat = 15.0m, Rate = 46m, EffectiveFrom = effFrom, CreatedByUserId = creatorId }
+            );
         }
 
         // Demo customer

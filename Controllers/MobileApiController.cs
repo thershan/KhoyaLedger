@@ -383,8 +383,68 @@ public class MobileApiController : ControllerBase
         {
             rate,
             slabId = slab?.Id,
-            isFlat = slab?.IsFlat ?? false
+            isFlat = slab?.IsFlat ?? false,
+            minFat = slab?.MinFat,
+            maxFat = slab?.MaxFat
         });
+    }
+
+    [MobileAuthorize("Owner")]
+    [HttpGet("rates")]
+    public async Task<IActionResult> GetRates()
+    {
+        var slabs = await _db.MilkRateSlabs
+            .OrderBy(s => s.MilkType)
+            .ThenBy(s => s.IsFlat)
+            .ThenBy(s => s.MinFat)
+            .Select(s => new
+            {
+                s.Id,
+                milkType = s.MilkType.ToString(),
+                s.IsFlat,
+                s.FlatRate,
+                s.MinFat,
+                s.MaxFat,
+                s.Rate,
+                s.EffectiveFrom
+            })
+            .ToListAsync();
+        return Ok(slabs);
+    }
+
+    [MobileAuthorize("Owner")]
+    [HttpPost("rates")]
+    public async Task<IActionResult> CreateRate([FromBody] CreateRateSlabDto dto)
+    {
+        if (!Enum.TryParse<MilkType>(dto.MilkType, true, out var milkType))
+            milkType = MilkType.Buffalo;
+
+        var slab = new MilkRateSlab
+        {
+            MilkType = milkType,
+            IsFlat = dto.IsFlat,
+            FlatRate = dto.IsFlat ? dto.Rate : null,
+            MinFat = dto.IsFlat ? null : dto.MinFat,
+            MaxFat = dto.IsFlat ? null : dto.MaxFat,
+            Rate = dto.IsFlat ? null : dto.Rate,
+            EffectiveFrom = DateTime.UtcNow.Date,
+            CreatedByUserId = CurrentUser.UserId
+        };
+
+        _db.MilkRateSlabs.Add(slab);
+        await _db.SaveChangesAsync();
+        return Ok(new { slab.Id });
+    }
+
+    [MobileAuthorize("Owner")]
+    [HttpDelete("rates/{id}")]
+    public async Task<IActionResult> DeleteRate(int id)
+    {
+        var slab = await _db.MilkRateSlabs.FindAsync(id);
+        if (slab == null) return NotFound(new { message = "Rate slab not found." });
+        _db.MilkRateSlabs.Remove(slab);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Rate slab deleted." });
     }
 
     [MobileAuthorize]
@@ -1047,4 +1107,13 @@ public class SettlementRequestDto
     public int FarmerId { get; set; }
     public DateOnly FromDate { get; set; }
     public DateOnly ToDate { get; set; }
+}
+
+public class CreateRateSlabDto
+{
+    public string MilkType { get; set; } = "Buffalo";
+    public bool IsFlat { get; set; }
+    public decimal? MinFat { get; set; }
+    public decimal? MaxFat { get; set; }
+    public decimal Rate { get; set; }
 }

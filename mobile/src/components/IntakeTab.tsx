@@ -22,6 +22,7 @@ export const IntakeTab: React.FC<Props> = ({ lang, isOwner, farmers, onSaved, no
   const [litres, setLitres] = useState<number>(10);
   const [fat, setFat] = useState<number>(6.5);
   const [rate, setRate] = useState<number>(0);
+  const [slabLabel, setSlabLabel] = useState<string>('');
   const [autoPost, setAutoPost] = useState<boolean>(isOwner);
   const [submitting, setSubmitting] = useState(false);
   const [receipt, setReceipt] = useState<CollectionSlip | null>(null);
@@ -38,23 +39,40 @@ export const IntakeTab: React.FC<Props> = ({ lang, isOwner, farmers, onSaved, no
   }, [farmers, search]);
 
   useEffect(() => {
-    if (!selectedFarmer && farmers.length > 0) {
-      setSelectedFarmer(farmers[0]);
+    if (farmers.length === 0) {
+      setSelectedFarmer(null);
+      return;
     }
-  }, [farmers, selectedFarmer]);
+    if (!selectedFarmer) {
+      setSelectedFarmer(farmers[0]);
+    } else {
+      const updated = farmers.find((f) => f.id === selectedFarmer.id);
+      setSelectedFarmer(updated || farmers[0]);
+    }
+  }, [farmers]);
 
   useEffect(() => {
     if (!selectedFarmer) return;
     let active = true;
     api
       .previewRate(selectedFarmer.milkType, fat)
-      .then((res) => {
-        if (active) setRate(res.rate);
+      .then((res: any) => {
+        if (!active) return;
+        setRate(Number(res.rate ?? 0));
+        if (res.rate === 0) {
+          setSlabLabel('No rate slab found');
+        } else if (res.isFlat) {
+          setSlabLabel('Flat rate');
+        } else if (res.minFat != null && res.maxFat != null) {
+          setSlabLabel(`Fat ${res.minFat}–${res.maxFat}%`);
+        } else {
+          setSlabLabel('Fat-based slab');
+        }
       })
       .catch(() => {
         if (active) {
-          const base = selectedFarmer.milkType === 'Buffalo' ? 50 : 35;
-          setRate(Math.round((base + fat * 2.5) * 100) / 100);
+          setRate(0);
+          setSlabLabel('Offline / rate unavailable');
         }
       });
     return () => {
@@ -236,6 +254,7 @@ export const IntakeTab: React.FC<Props> = ({ lang, isOwner, farmers, onSaved, no
           <div>
             <div className="payout-sublabel">{tr.appliedRate}</div>
             <div className="payout-subval">₹{rate.toFixed(2)} / L</div>
+            {slabLabel && <div style={{ fontSize: 10.5, opacity: 0.85 }}>{slabLabel}</div>}
           </div>
           <div style={{ opacity: 0.6, fontSize: 18 }}>×</div>
           <div>

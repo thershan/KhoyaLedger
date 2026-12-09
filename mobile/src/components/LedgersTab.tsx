@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Check, IndianRupee, Plus, Trash2, UserPlus } from 'lucide-react';
 import { api } from '../api';
 import { t } from '../i18n';
-import { CollectionSlip, Farmer, Lang, SettlementItem, SettlementPreview } from '../types';
+import { CollectionSlip, Farmer, Lang, RateSlab, SettlementItem, SettlementPreview } from '../types';
 
 interface Props {
   lang: Lang;
@@ -15,8 +15,10 @@ interface Props {
 
 export const LedgersTab: React.FC<Props> = ({ lang, isOwner, farmers, slips, onRefresh, notify }) => {
   const tr = t(lang);
-  const [subTab, setSubTab] = useState<'slips' | 'farmers' | 'settlements'>('slips');
+  const [subTab, setSubTab] = useState<'slips' | 'farmers' | 'settlements' | 'rates'>('slips');
   const [shiftFilter, setShiftFilter] = useState('');
+  const [rates, setRates] = useState<RateSlab[]>([]);
+  const [newRate, setNewRate] = useState({ milkType: 'Buffalo', isFlat: false, minFat: '6.0', maxFat: '6.9', rate: '52' });
 
   // Add Farmer Modal
   const [showAddFarmer, setShowAddFarmer] = useState(false);
@@ -58,6 +60,9 @@ export const LedgersTab: React.FC<Props> = ({ lang, isOwner, farmers, slips, onR
   useEffect(() => {
     if (isOwner && subTab === 'settlements') {
       api.getSettlements().then(setSettlements).catch(() => {});
+    }
+    if (isOwner && subTab === 'rates') {
+      api.getRates().then(setRates).catch(() => {});
     }
   }, [subTab, isOwner]);
 
@@ -171,7 +176,7 @@ export const LedgersTab: React.FC<Props> = ({ lang, isOwner, farmers, slips, onR
   return (
     <div className="list-stack">
       {isOwner && (
-        <div className="segment-row cols-3">
+        <div className="segment-row" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
           <button
             type="button"
             className={`segment-btn ${subTab === 'slips' ? 'active' : ''}`}
@@ -192,6 +197,13 @@ export const LedgersTab: React.FC<Props> = ({ lang, isOwner, farmers, slips, onR
             onClick={() => setSubTab('settlements')}
           >
             {tr.settlements}
+          </button>
+          <button
+            type="button"
+            className={`segment-btn ${subTab === 'rates' ? 'active' : ''}`}
+            onClick={() => setSubTab('rates')}
+          >
+            Rates
           </button>
         </div>
       )}
@@ -439,6 +451,112 @@ export const LedgersTab: React.FC<Props> = ({ lang, isOwner, farmers, slips, onR
                   </button>
                 </div>
               )}
+            </div>
+          ))}
+        </>
+      )}
+
+      {/* RATES (OWNER ONLY) */}
+      {isOwner && subTab === 'rates' && (
+        <>
+          <form
+            className="card"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              try {
+                await api.createRate({
+                  milkType: newRate.milkType,
+                  isFlat: newRate.isFlat,
+                  minFat: newRate.isFlat ? undefined : parseFloat(newRate.minFat) || 0,
+                  maxFat: newRate.isFlat ? undefined : parseFloat(newRate.maxFat) || 0,
+                  rate: parseFloat(newRate.rate) || 0,
+                });
+                notify('Rate slab added!');
+                api.getRates().then(setRates).catch(() => {});
+              } catch (err: any) {
+                notify(err.message, 'error');
+              }
+            }}
+          >
+            <div className="card-title">Add Milk Rate Slab</div>
+            <div className="grid-2 form-group">
+              <div>
+                <label className="form-label">Milk Type</label>
+                <select
+                  className="input-box"
+                  value={newRate.milkType}
+                  onChange={(e) => setNewRate({ ...newRate, milkType: e.target.value })}
+                >
+                  <option value="Buffalo">Buffalo</option>
+                  <option value="Cow">Cow</option>
+                </select>
+              </div>
+              <div>
+                <label className="form-label">Rate (₹ / L)</label>
+                <input
+                  required
+                  type="number"
+                  step="0.5"
+                  className="input-box"
+                  value={newRate.rate}
+                  onChange={(e) => setNewRate({ ...newRate, rate: e.target.value })}
+                />
+              </div>
+            </div>
+            <div className="grid-2 form-group">
+              <div>
+                <label className="form-label">Min Fat %</label>
+                <input
+                  type="number"
+                  step="0.1"
+                  disabled={newRate.isFlat}
+                  className="input-box"
+                  value={newRate.minFat}
+                  onChange={(e) => setNewRate({ ...newRate, minFat: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="form-label">Max Fat %</label>
+                <input
+                  type="number"
+                  step="0.1"
+                  disabled={newRate.isFlat}
+                  className="input-box"
+                  value={newRate.maxFat}
+                  onChange={(e) => setNewRate({ ...newRate, maxFat: e.target.value })}
+                />
+              </div>
+            </div>
+            <button type="submit" className="btn-primary btn-blue">
+              Save Rate Slab
+            </button>
+          </form>
+
+          {rates.map((r) => (
+            <div key={r.id} className="card row-between">
+              <div>
+                <span className={`badge ${r.milkType === 'Buffalo' ? 'amber' : 'blue'}`} style={{ marginRight: 6 }}>
+                  {r.milkType}
+                </span>
+                <strong>
+                  {r.isFlat ? 'Flat Rate' : `Fat ${r.minFat}% – ${r.maxFat}%`}
+                </strong>
+                <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--emerald)', marginTop: 2 }}>
+                  ₹{Number(r.isFlat ? r.flatRate : r.rate).toFixed(2)} / L
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn-sm"
+                style={{ background: 'var(--rose-soft)', color: 'var(--rose)' }}
+                onClick={async () => {
+                  await api.deleteRate(r.id);
+                  notify('Rate slab deleted.');
+                  api.getRates().then(setRates).catch(() => {});
+                }}
+              >
+                <Trash2 size={13} />
+              </button>
             </div>
           ))}
         </>

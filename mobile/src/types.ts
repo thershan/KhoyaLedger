@@ -1,5 +1,21 @@
 export type Lang = 'mr' | 'en';
+export type UserRole = 'Owner' | 'Collector';
 export type MainTab = 'intake' | 'ledgers' | 'production' | 'dashboard' | 'settings';
+
+export interface AuthUser {
+  id: string;
+  userName: string;
+  displayName: string;
+  role: UserRole;
+}
+
+export interface StaffUser {
+  id: string;
+  userName: string;
+  displayName: string;
+  isActive: boolean;
+  role: UserRole;
+}
 
 export interface Farmer {
   id: number;
@@ -37,6 +53,10 @@ export interface DashboardStats {
   totalMilkPayable: number;
   khoyaStock: number;
   totalReceivables: number;
+  totalSalesRevenue: number;
+  totalMilkSpend: number;
+  totalProductionCost: number;
+  estimatedNetProfit: number;
   recentBatches: ProductionBatch[];
 }
 

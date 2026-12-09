@@ -1,18 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { Check, IndianRupee, Plus, UserPlus } from 'lucide-react';
+import { Check, IndianRupee, Plus, Trash2, UserPlus } from 'lucide-react';
 import { api } from '../api';
 import { t } from '../i18n';
 import { CollectionSlip, Farmer, Lang, SettlementItem, SettlementPreview } from '../types';
 
 interface Props {
   lang: Lang;
+  isOwner: boolean;
   farmers: Farmer[];
   slips: CollectionSlip[];
   onRefresh: () => void;
   notify: (msg: string, type?: 'success' | 'error') => void;
 }
 
-export const LedgersTab: React.FC<Props> = ({ lang, farmers, slips, onRefresh, notify }) => {
+export const LedgersTab: React.FC<Props> = ({ lang, isOwner, farmers, slips, onRefresh, notify }) => {
   const tr = t(lang);
   const [subTab, setSubTab] = useState<'slips' | 'farmers' | 'settlements'>('slips');
   const [shiftFilter, setShiftFilter] = useState('');
@@ -53,10 +54,10 @@ export const LedgersTab: React.FC<Props> = ({ lang, farmers, slips, onRefresh, n
   }, [farmers, settleFarmerId]);
 
   useEffect(() => {
-    if (subTab === 'settlements') {
+    if (isOwner && subTab === 'settlements') {
       api.getSettlements().then(setSettlements).catch(() => {});
     }
-  }, [subTab]);
+  }, [subTab, isOwner]);
 
   const filteredSlips = shiftFilter ? slips.filter((s) => s.shift === shiftFilter) : slips;
 
@@ -70,6 +71,17 @@ export const LedgersTab: React.FC<Props> = ({ lang, farmers, slips, onRefresh, n
     }
   };
 
+  const handleDeleteSlip = async (slip: CollectionSlip) => {
+    if (!window.confirm(`Delete slip ${slip.receiptNumber} (${slip.farmerName})?`)) return;
+    try {
+      await api.deleteCollection(slip.id);
+      notify(`Slip ${slip.receiptNumber} deleted.`);
+      onRefresh();
+    } catch (err: any) {
+      notify(err.message, 'error');
+    }
+  };
+
   const handleCreateFarmer = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -77,6 +89,17 @@ export const LedgersTab: React.FC<Props> = ({ lang, farmers, slips, onRefresh, n
       notify('Farmer added!');
       setShowAddFarmer(false);
       setNewFarmer({ farmerCode: '', name: '', village: '', mobile: '', milkType: 'Buffalo' });
+      onRefresh();
+    } catch (err: any) {
+      notify(err.message, 'error');
+    }
+  };
+
+  const handleDeleteFarmer = async (f: Farmer) => {
+    if (!window.confirm(`Remove farmer #${f.farmerCode} ${f.name}?`)) return;
+    try {
+      await api.deleteFarmer(f.id);
+      notify(`Farmer #${f.farmerCode} removed.`);
       onRefresh();
     } catch (err: any) {
       notify(err.message, 'error');
@@ -139,32 +162,34 @@ export const LedgersTab: React.FC<Props> = ({ lang, farmers, slips, onRefresh, n
 
   return (
     <div className="list-stack">
-      <div className="segment-row cols-3">
-        <button
-          type="button"
-          className={`segment-btn ${subTab === 'slips' ? 'active' : ''}`}
-          onClick={() => setSubTab('slips')}
-        >
-          {tr.todaySlips}
-        </button>
-        <button
-          type="button"
-          className={`segment-btn ${subTab === 'farmers' ? 'active' : ''}`}
-          onClick={() => setSubTab('farmers')}
-        >
-          {tr.farmers}
-        </button>
-        <button
-          type="button"
-          className={`segment-btn ${subTab === 'settlements' ? 'active' : ''}`}
-          onClick={() => setSubTab('settlements')}
-        >
-          {tr.settlements}
-        </button>
-      </div>
+      {isOwner && (
+        <div className="segment-row cols-3">
+          <button
+            type="button"
+            className={`segment-btn ${subTab === 'slips' ? 'active' : ''}`}
+            onClick={() => setSubTab('slips')}
+          >
+            {tr.todaySlips}
+          </button>
+          <button
+            type="button"
+            className={`segment-btn ${subTab === 'farmers' ? 'active' : ''}`}
+            onClick={() => setSubTab('farmers')}
+          >
+            {tr.farmers}
+          </button>
+          <button
+            type="button"
+            className={`segment-btn ${subTab === 'settlements' ? 'active' : ''}`}
+            onClick={() => setSubTab('settlements')}
+          >
+            {tr.settlements}
+          </button>
+        </div>
+      )}
 
       {/* SLIPS */}
-      {subTab === 'slips' && (
+      {(!isOwner || subTab === 'slips') && (
         <>
           <div className="chip-row" style={{ marginTop: 0 }}>
             {['', 'Morning', 'Evening'].map((sh) => (
@@ -216,10 +241,20 @@ export const LedgersTab: React.FC<Props> = ({ lang, farmers, slips, onRefresh, n
                     </span>
                   </div>
                 </div>
-                {s.status === 'Pending' && (
-                  <div style={{ marginTop: 10, textAlign: 'right' }}>
-                    <button type="button" className="btn-sm green" onClick={() => handlePostSlip(s.id)}>
-                      <Check size={14} /> Post to Ledger
+                {isOwner && (
+                  <div style={{ marginTop: 10, display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                    {s.status === 'Pending' && (
+                      <button type="button" className="btn-sm green" onClick={() => handlePostSlip(s.id)}>
+                        <Check size={14} /> Post
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn-sm"
+                      style={{ background: 'var(--rose-soft)', color: 'var(--rose)' }}
+                      onClick={() => handleDeleteSlip(s)}
+                    >
+                      <Trash2 size={14} /> Delete
                     </button>
                   </div>
                 )}
@@ -229,8 +264,8 @@ export const LedgersTab: React.FC<Props> = ({ lang, farmers, slips, onRefresh, n
         </>
       )}
 
-      {/* FARMERS */}
-      {subTab === 'farmers' && (
+      {/* FARMERS (OWNER ONLY) */}
+      {isOwner && subTab === 'farmers' && (
         <>
           <button type="button" className="btn-primary btn-blue" onClick={() => setShowAddFarmer(true)}>
             <UserPlus size={17} /> Add New Farmer
@@ -253,20 +288,30 @@ export const LedgersTab: React.FC<Props> = ({ lang, farmers, slips, onRefresh, n
 
               <div className="row-between" style={{ marginTop: 10, paddingTop: 8, borderTop: '1px dashed var(--border)' }}>
                 <div style={{ fontSize: 12 }}>
-                  Advance: <strong style={{ color: 'var(--rose)' }}>₹{f.advanceBalance.toFixed(0)}</strong> · Payable:{' '}
+                  Adv: <strong style={{ color: 'var(--rose)' }}>₹{f.advanceBalance.toFixed(0)}</strong> · Pay:{' '}
                   <strong style={{ color: 'var(--emerald)' }}>₹{f.milkPayable.toFixed(0)}</strong>
                 </div>
-                <button type="button" className="btn-sm amber" onClick={() => setAdvanceFarmer(f)}>
-                  <IndianRupee size={13} /> Advance
-                </button>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button type="button" className="btn-sm amber" onClick={() => setAdvanceFarmer(f)}>
+                    <IndianRupee size={13} /> Adv
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-sm"
+                    style={{ background: 'var(--rose-soft)', color: 'var(--rose)' }}
+                    onClick={() => handleDeleteFarmer(f)}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
               </div>
             </div>
           ))}
         </>
       )}
 
-      {/* SETTLEMENTS */}
-      {subTab === 'settlements' && (
+      {/* SETTLEMENTS (OWNER ONLY) */}
+      {isOwner && subTab === 'settlements' && (
         <>
           <div className="card">
             <div className="card-title">Generate Settlement (Double-Cap Recovery)</div>

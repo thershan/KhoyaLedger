@@ -46,6 +46,7 @@ builder.Services.AddCors(options =>
 });
 
 // App services
+builder.Services.AddSingleton<MobileTokenService>();
 builder.Services.AddScoped<IMilkRateService, MilkRateService>();
 builder.Services.AddScoped<ISettlementService, SettlementService>();
 builder.Services.AddScoped<IStockService, StockService>();

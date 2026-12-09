@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Flame, Package, ShoppingBag } from 'lucide-react';
+import { Flame, Package, ShoppingBag, Trash2, UserPlus } from 'lucide-react';
 import { api } from '../api';
 import { t } from '../i18n';
 import { Customer, Lang, ProductionBatch, SaleItem } from '../types';
@@ -28,6 +28,10 @@ export const ProductionSalesTab: React.FC<Props> = ({ lang, notify, onUpdated })
   const [customerId, setCustomerId] = useState<number>(0);
   const [saleQty, setSaleQty] = useState('10');
   const [salePrice, setSalePrice] = useState('320');
+
+  // Add Customer Modal
+  const [showAddCust, setShowAddCust] = useState(false);
+  const [newCust, setNewCust] = useState({ name: '', mobile: '', address: '' });
 
   const loadAll = async () => {
     try {
@@ -70,6 +74,18 @@ export const ProductionSalesTab: React.FC<Props> = ({ lang, notify, onUpdated })
     }
   };
 
+  const handleDeleteBatch = async (b: ProductionBatch) => {
+    if (!window.confirm(`Delete batch ${b.batchNumber}?`)) return;
+    try {
+      await api.deleteBatch(b.id);
+      notify(`Batch ${b.batchNumber} deleted.`);
+      loadAll();
+      onUpdated();
+    } catch (err: any) {
+      notify(err.message, 'error');
+    }
+  };
+
   const handleCreateSale = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -97,9 +113,34 @@ export const ProductionSalesTab: React.FC<Props> = ({ lang, notify, onUpdated })
     }
   };
 
+  const handleDeleteSale = async (sale: SaleItem) => {
+    if (!window.confirm(`Delete invoice ${sale.invoiceNumber} and restore stock?`)) return;
+    try {
+      await api.deleteSale(sale.id);
+      notify(`Invoice ${sale.invoiceNumber} deleted.`);
+      loadAll();
+      onUpdated();
+    } catch (err: any) {
+      notify(err.message, 'error');
+    }
+  };
+
+  const handleAddCustomer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const created = await api.createCustomer(newCust);
+      notify(`Customer ${created.name} added!`);
+      setShowAddCust(false);
+      setNewCust({ name: '', mobile: '', address: '' });
+      await loadAll();
+      setCustomerId(created.id);
+    } catch (err: any) {
+      notify(err.message, 'error');
+    }
+  };
+
   return (
     <div className="list-stack">
-      {/* Stock Banner */}
       <div className="kpi-box amber row-between">
         <div>
           <div className="kpi-label">{tr.khoyaStock}</div>
@@ -183,7 +224,17 @@ export const ProductionSalesTab: React.FC<Props> = ({ lang, notify, onUpdated })
             <div key={b.id} className="card">
               <div className="row-between">
                 <strong>{b.batchNumber}</strong>
-                <span className="badge green">{b.status}</span>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <span className="badge green">{b.status}</span>
+                  <button
+                    type="button"
+                    className="btn-sm"
+                    style={{ background: 'var(--rose-soft)', color: 'var(--rose)' }}
+                    onClick={() => handleDeleteBatch(b)}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
               </div>
               <div className="mini-grid">
                 <div>
@@ -213,9 +264,9 @@ export const ProductionSalesTab: React.FC<Props> = ({ lang, notify, onUpdated })
           <form className="card" onSubmit={handleCreateSale}>
             <div className="card-title">
               <span>Dispatch Khoya Sale</span>
-              <span className="badge blue">
-                Total: ₹{((parseFloat(saleQty) || 0) * (parseFloat(salePrice) || 0)).toFixed(0)}
-              </span>
+              <button type="button" className="btn-sm blue" onClick={() => setShowAddCust(true)}>
+                <UserPlus size={13} /> New Customer
+              </button>
             </div>
             <div className="form-group">
               <label className="form-label">Customer / Halwai</label>
@@ -253,7 +304,7 @@ export const ProductionSalesTab: React.FC<Props> = ({ lang, notify, onUpdated })
               </div>
             </div>
             <button type="submit" className="btn-primary btn-blue">
-              Create & Dispatch Sale
+              Dispatch Sale (₹{((parseFloat(saleQty) || 0) * (parseFloat(salePrice) || 0)).toFixed(0)})
             </button>
           </form>
 
@@ -288,16 +339,60 @@ export const ProductionSalesTab: React.FC<Props> = ({ lang, notify, onUpdated })
                   </span>
                 </div>
               </div>
-              {s.outstandingAmount > 0 && (
-                <div style={{ marginTop: 8, textAlign: 'right' }}>
+              <div style={{ marginTop: 8, display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                {s.outstandingAmount > 0 && (
                   <button type="button" className="btn-sm green" onClick={() => handlePaySale(s)}>
                     Mark Paid (₹{s.outstandingAmount.toFixed(0)})
                   </button>
-                </div>
-              )}
+                )}
+                <button
+                  type="button"
+                  className="btn-sm"
+                  style={{ background: 'var(--rose-soft)', color: 'var(--rose)' }}
+                  onClick={() => handleDeleteSale(s)}
+                >
+                  <Trash2 size={13} /> Delete
+                </button>
+              </div>
             </div>
           ))}
         </>
+      )}
+
+      {showAddCust && (
+        <div className="modal-backdrop" onClick={() => setShowAddCust(false)}>
+          <form className="modal-card" onClick={(e) => e.stopPropagation()} onSubmit={handleAddCustomer}>
+            <h3 style={{ marginBottom: 12 }}>Add Customer / Halwai</h3>
+            <div className="form-group">
+              <label className="form-label">Name</label>
+              <input
+                required
+                className="input-box"
+                value={newCust.name}
+                onChange={(e) => setNewCust({ ...newCust, name: e.target.value })}
+              />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Mobile</label>
+              <input
+                className="input-box"
+                value={newCust.mobile}
+                onChange={(e) => setNewCust({ ...newCust, mobile: e.target.value })}
+              />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Address / City</label>
+              <input
+                className="input-box"
+                value={newCust.address}
+                onChange={(e) => setNewCust({ ...newCust, address: e.target.value })}
+              />
+            </div>
+            <button type="submit" className="btn-primary">
+              Save Customer
+            </button>
+          </form>
+        </div>
       )}
     </div>
   );

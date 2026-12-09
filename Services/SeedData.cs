@@ -38,6 +38,24 @@ public static class SeedData
                 await userManager.AddToRoleAsync(ownerUser, "Owner");
         }
 
+        // Create default collector user
+        var collectorEmail = "collector@khoya";
+        var collectorUser = await userManager.FindByNameAsync(collectorEmail);
+        if (collectorUser == null)
+        {
+            collectorUser = new ApplicationUser
+            {
+                UserName = collectorEmail,
+                Email = collectorEmail,
+                DisplayName = "संकलक (Collector)",
+                IsActive = true,
+                EmailConfirmed = true
+            };
+            var result = await userManager.CreateAsync(collectorUser, "Collector@123");
+            if (result.Succeeded)
+                await userManager.AddToRoleAsync(collectorUser, "Collector");
+        }
+
         // Demo farmer
         if (!await db.Farmers.AnyAsync(f => f.FarmerCode == "F001"))
         {

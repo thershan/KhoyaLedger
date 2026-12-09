@@ -6,12 +6,13 @@ import { CollectionSlip, Farmer, Lang } from '../types';
 
 interface Props {
   lang: Lang;
+  isOwner: boolean;
   farmers: Farmer[];
   onSaved: () => void;
   notify: (msg: string, type?: 'success' | 'error') => void;
 }
 
-export const IntakeTab: React.FC<Props> = ({ lang, farmers, onSaved, notify }) => {
+export const IntakeTab: React.FC<Props> = ({ lang, isOwner, farmers, onSaved, notify }) => {
   const tr = t(lang);
   const [shift, setShift] = useState<'Morning' | 'Evening'>(() =>
     new Date().getHours() < 14 ? 'Morning' : 'Evening'
@@ -21,7 +22,7 @@ export const IntakeTab: React.FC<Props> = ({ lang, farmers, onSaved, notify }) =
   const [litres, setLitres] = useState<number>(10);
   const [fat, setFat] = useState<number>(6.5);
   const [rate, setRate] = useState<number>(0);
-  const [autoPost, setAutoPost] = useState<boolean>(true);
+  const [autoPost, setAutoPost] = useState<boolean>(isOwner);
   const [submitting, setSubmitting] = useState(false);
   const [receipt, setReceipt] = useState<CollectionSlip | null>(null);
 
@@ -51,7 +52,6 @@ export const IntakeTab: React.FC<Props> = ({ lang, farmers, onSaved, notify }) =
         if (active) setRate(res.rate);
       })
       .catch(() => {
-        // Fallback preview if server offline
         if (active) {
           const base = selectedFarmer.milkType === 'Buffalo' ? 50 : 35;
           setRate(Math.round((base + fat * 2.5) * 100) / 100);
@@ -84,7 +84,7 @@ export const IntakeTab: React.FC<Props> = ({ lang, farmers, onSaved, notify }) =
         litres,
         fat,
         shift,
-        autoPost,
+        autoPost: isOwner && autoPost,
       });
       setReceipt(slip);
       onSaved();
@@ -110,7 +110,6 @@ export const IntakeTab: React.FC<Props> = ({ lang, farmers, onSaved, notify }) =
 
   return (
     <div className="list-stack">
-      {/* Shift Toggle */}
       <div className="segment-row">
         <button
           type="button"
@@ -128,7 +127,6 @@ export const IntakeTab: React.FC<Props> = ({ lang, farmers, onSaved, notify }) =
         </button>
       </div>
 
-      {/* Farmer Search & Quick Picker */}
       <section className="card">
         <div className="card-title">
           <span>{tr.selectFarmer}</span>
@@ -161,14 +159,14 @@ export const IntakeTab: React.FC<Props> = ({ lang, farmers, onSaved, notify }) =
               <div className="fp-code">#{f.farmerCode}</div>
               <div className="fp-name">{f.name}</div>
               <div className="fp-meta">
-                {f.village || '—'} · Adv ₹{f.advanceBalance.toFixed(0)}
+                {f.village || '—'}
+                {isOwner ? ` · Adv ₹${f.advanceBalance.toFixed(0)}` : ''}
               </div>
             </button>
           ))}
         </div>
       </section>
 
-      {/* Litres Input */}
       <section className="card">
         <div className="card-title">
           <span>{tr.milkQty}</span>
@@ -201,7 +199,6 @@ export const IntakeTab: React.FC<Props> = ({ lang, farmers, onSaved, notify }) =
         </div>
       </section>
 
-      {/* Fat Input */}
       <section className="card">
         <div className="card-title">
           <span>{tr.fatPct}</span>
@@ -234,7 +231,6 @@ export const IntakeTab: React.FC<Props> = ({ lang, farmers, onSaved, notify }) =
         </div>
       </section>
 
-      {/* Live Payout Card */}
       <section className="payout-hero">
         <div className="payout-grid">
           <div>
@@ -253,23 +249,23 @@ export const IntakeTab: React.FC<Props> = ({ lang, farmers, onSaved, notify }) =
         </div>
       </section>
 
-      {/* Auto-post toggle + Save */}
-      <label className="card row-between" style={{ cursor: 'pointer', padding: '10px 14px' }}>
-        <span style={{ fontSize: 13, fontWeight: 700 }}>{tr.autoPost}</span>
-        <input
-          type="checkbox"
-          checked={autoPost}
-          onChange={(e) => setAutoPost(e.target.checked)}
-          style={{ width: 18, height: 18, accentColor: '#059669' }}
-        />
-      </label>
+      {isOwner && (
+        <label className="card row-between" style={{ cursor: 'pointer', padding: '10px 14px' }}>
+          <span style={{ fontSize: 13, fontWeight: 700 }}>{tr.autoPost}</span>
+          <input
+            type="checkbox"
+            checked={autoPost}
+            onChange={(e) => setAutoPost(e.target.checked)}
+            style={{ width: 18, height: 18, accentColor: '#059669' }}
+          />
+        </label>
+      )}
 
       <button type="button" className="btn-primary" disabled={submitting} onClick={handleSave}>
         <CheckCircle2 size={18} />
         {submitting ? tr.saving : tr.saveSlip}
       </button>
 
-      {/* Receipt Modal */}
       {receipt && (
         <div className="modal-backdrop" onClick={() => setReceipt(null)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
@@ -279,7 +275,7 @@ export const IntakeTab: React.FC<Props> = ({ lang, farmers, onSaved, notify }) =
               </span>
               <h3 style={{ marginTop: 8, fontSize: 18, fontWeight: 900 }}>KhoyaLedger Dairy</h3>
               <p style={{ fontSize: 12, color: 'var(--muted)' }}>
-                #{receipt.receiptNumber} · {receipt.shift}
+                #{receipt.receiptNumber} · {receipt.shift} ({receipt.status})
               </p>
             </div>
 

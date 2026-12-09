@@ -1,5 +1,5 @@
 import React from 'react';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, TrendingUp } from 'lucide-react';
 import { DashboardStats, Lang } from '../types';
 
 interface Props {
@@ -9,18 +9,63 @@ interface Props {
 }
 
 export const DashboardTab: React.FC<Props> = ({ lang, stats, onRefresh }) => {
+  const profit = stats?.estimatedNetProfit ?? 0;
+
   return (
     <div className="list-stack">
       <div className="row-between">
         <div>
           <h2 style={{ fontSize: 18, fontWeight: 800 }}>
-            {lang === 'mr' ? 'दैनिक व्यवसाय डॅशबोर्ड' : 'Business Overview'}
+            {lang === 'mr' ? 'दैनिक व्यवसाय डॅशबोर्ड' : 'Owner Business & P&L'}
           </h2>
           <div style={{ fontSize: 12, color: 'var(--muted)' }}>{stats?.date || 'Today'}</div>
         </div>
         <button type="button" className="btn-sm blue" onClick={onRefresh}>
           <RefreshCw size={13} /> Refresh
         </button>
+      </div>
+
+      {/* Profit & Loss Hero Card (Owner Only) */}
+      <div
+        className="payout-hero"
+        style={{
+          background:
+            profit >= 0
+              ? 'linear-gradient(135deg, #065f46 0%, #047857 100%)'
+              : 'linear-gradient(135deg, #991b1b 0%, #b91c1c 100%)',
+        }}
+      >
+        <div className="row-between" style={{ marginBottom: 8 }}>
+          <span style={{ fontSize: 12, fontWeight: 800, textTransform: 'uppercase', opacity: 0.9 }}>
+            <TrendingUp size={14} style={{ verticalAlign: 'middle', marginRight: 5 }} />
+            {lang === 'mr' ? 'नफा व तोटा (Profit & Loss)' : 'Profit & Loss Overview'}
+          </span>
+          <span className="badge" style={{ background: 'rgba(255,255,255,0.2)', color: '#fff' }}>
+            Owner Only
+          </span>
+        </div>
+
+        <div style={{ fontSize: 30, fontWeight: 900, color: '#fde047', marginBottom: 10 }}>
+          {profit >= 0 ? '+' : '−'}₹{Math.abs(profit).toFixed(0)}
+          <span style={{ fontSize: 12, fontWeight: 600, color: '#fff', marginLeft: 8, opacity: 0.85 }}>
+            Est. Net {profit >= 0 ? 'Profit' : 'Loss'}
+          </span>
+        </div>
+
+        <div className="mini-grid" style={{ borderTopColor: 'rgba(255,255,255,0.25)', gridTemplateColumns: 'repeat(3, 1fr)' }}>
+          <div>
+            <span className="lbl" style={{ color: '#d1fae5' }}>Sales Revenue</span>
+            <span className="val">₹{(stats?.totalSalesRevenue ?? 0).toFixed(0)}</span>
+          </div>
+          <div>
+            <span className="lbl" style={{ color: '#d1fae5' }}>Milk Spend</span>
+            <span className="val">₹{(stats?.totalMilkSpend ?? 0).toFixed(0)}</span>
+          </div>
+          <div>
+            <span className="lbl" style={{ color: '#d1fae5' }}>Batch Cost</span>
+            <span className="val">₹{(stats?.totalProductionCost ?? 0).toFixed(0)}</span>
+          </div>
+        </div>
       </div>
 
       <div className="kpi-grid">

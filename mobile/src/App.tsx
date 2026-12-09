@@ -1,21 +1,17 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import {
-  BarChart3,
-  BookOpen,
-  Factory,
-  Milk,
-  Settings,
-} from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { BarChart3, BookOpen, Factory, Milk, Settings } from 'lucide-react';
 import { api } from './api';
 import { DashboardTab } from './components/DashboardTab';
 import { IntakeTab } from './components/IntakeTab';
 import { LedgersTab } from './components/LedgersTab';
+import { LoginScreen } from './components/LoginScreen';
 import { ProductionSalesTab } from './components/ProductionSalesTab';
 import { SettingsTab } from './components/SettingsTab';
 import { t } from './i18n';
-import { CollectionSlip, DashboardStats, Farmer, Lang, MainTab } from './types';
+import { AuthUser, CollectionSlip, DashboardStats, Farmer, Lang, MainTab } from './types';
 
 export function App() {
+  const [user, setUser] = useState<AuthUser | null>(() => api.getSavedUser());
   const [tab, setTab] = useState<MainTab>('intake');
   const [lang, setLang] = useState<Lang>('mr');
   const [isOnline, setIsOnline] = useState(false);
@@ -26,37 +22,66 @@ export function App() {
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
 
   const tr = t(lang);
+  const isOwner = user?.role === 'Owner';
 
   const notify = useCallback((msg: string, type: 'success' | 'error' = 'success') => {
     setToast({ msg, type });
     setTimeout(() => setToast(null), 3200);
   }, []);
 
-  const refreshAll = useCallback(async () => {
-    const ok = await api.ping();
-    setIsOnline(ok);
-    if (!ok) return;
-    try {
-      const [fList, cList, dStats] = await Promise.all([
-        api.getFarmers(),
-        api.getTodayCollections(),
-        api.getDashboard(),
-      ]);
-      setFarmers(fList);
-      setSlips(cList);
-      setStats(dStats);
-    } catch {
-      // ignore transient errors
-    }
+  const handleLogout = useCallback(() => {
+    api.clearAuth();
+    setUser(null);
+    setFarmers([]);
+    setSlips([]);
+    setStats(null);
+    setTab('intake');
   }, []);
 
   useEffect(() => {
-    refreshAll();
-  }, [refreshAll]);
+    api.onUnauthorized = handleLogout;
+  }, [handleLogout]);
+
+  const refreshAll = useCallback(async () => {
+    const ok = await api.ping();
+    setIsOnline(ok);
+    if (!ok || !user) return;
+    try {
+      const [fList, cList] = await Promise.all([api.getFarmers(), api.getTodayCollections()]);
+      setFarmers(fList);
+      setSlips(cList);
+      if (user.role === 'Owner') {
+        const dStats = await api.getDashboard();
+        setStats(dStats);
+      } else {
+        setStats(null);
+      }
+    } catch {
+      // ignore transient errors
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (user) {
+      refreshAll();
+    }
+  }, [user, refreshAll]);
+
+  if (!user) {
+    return (
+      <LoginScreen
+        lang={lang}
+        onToggleLang={() => setLang((prev) => (prev === 'mr' ? 'en' : 'mr'))}
+        onLoggedIn={(u) => {
+          setUser(u);
+          setTab('intake');
+        }}
+      />
+    );
+  }
 
   return (
     <div className="app-shell">
-      {/* Header */}
       <header className="topbar">
         <div className="brand-wrap">
           <div className="brand-icon">
@@ -64,7 +89,9 @@ export function App() {
           </div>
           <div>
             <div className="brand-title">{tr.brand}</div>
-            <div className="brand-sub">{tr.subtitle}</div>
+            <div className="brand-sub">
+              {user.displayName} · {user.role}
+            </div>
           </div>
         </div>
 
@@ -87,41 +114,51 @@ export function App() {
         </div>
       </header>
 
-      {/* Toast */}
       {toast && <div className={`toast ${toast.type}`}>{toast.msg}</div>}
 
-      {/* Main Content */}
       <main className="main-content">
         {tab === 'intake' && (
-          <IntakeTab lang={lang} farmers={farmers} onSaved={refreshAll} notify={notify} />
+          <IntakeTab
+            lang={lang}
+            isOwner={isOwner}
+            farmers={farmers}
+            onSaved={refreshAll}
+            notify={notify}
+          />
         )}
         {tab === 'ledgers' && (
           <LedgersTab
             lang={lang}
+            isOwner={isOwner}
             farmers={farmers}
             slips={slips}
             onRefresh={refreshAll}
             notify={notify}
           />
         )}
-        {tab === 'production' && (
+        {isOwner && tab === 'production' && (
           <ProductionSalesTab lang={lang} notify={notify} onUpdated={refreshAll} />
         )}
-        {tab === 'dashboard' && (
+        {isOwner && tab === 'dashboard' && (
           <DashboardTab lang={lang} stats={stats} onRefresh={refreshAll} />
         )}
         {tab === 'settings' && (
           <SettingsTab
             lang={lang}
+            user={user}
             isOnline={isOnline}
             onToggleLang={() => setLang((prev) => (prev === 'mr' ? 'en' : 'mr'))}
             onServerSaved={refreshAll}
+            onLogout={handleLogout}
+            notify={notify}
           />
         )}
       </main>
 
-      {/* Bottom Navigation */}
-      <nav className="bottom-nav">
+      <nav
+        className="bottom-nav"
+        style={{ gridTemplateColumns: isOwner ? 'repeat(5, 1fr)' : 'repeat(3, 1fr)' }}
+      >
         <button
           type="button"
           className={`nav-btn ${tab === 'intake' ? 'active' : ''}`}
@@ -137,26 +174,30 @@ export function App() {
           onClick={() => setTab('ledgers')}
         >
           <BookOpen size={20} />
-          <span>{tr.tabs.ledgers}</span>
+          <span>{isOwner ? tr.tabs.ledgers : tr.todaySlips}</span>
         </button>
 
-        <button
-          type="button"
-          className={`nav-btn ${tab === 'production' ? 'active' : ''}`}
-          onClick={() => setTab('production')}
-        >
-          <Factory size={20} />
-          <span>{tr.tabs.production}</span>
-        </button>
+        {isOwner && (
+          <button
+            type="button"
+            className={`nav-btn ${tab === 'production' ? 'active' : ''}`}
+            onClick={() => setTab('production')}
+          >
+            <Factory size={20} />
+            <span>{tr.tabs.production}</span>
+          </button>
+        )}
 
-        <button
-          type="button"
-          className={`nav-btn ${tab === 'dashboard' ? 'active' : ''}`}
-          onClick={() => setTab('dashboard')}
-        >
-          <BarChart3 size={20} />
-          <span>{tr.tabs.dashboard}</span>
-        </button>
+        {isOwner && (
+          <button
+            type="button"
+            className={`nav-btn ${tab === 'dashboard' ? 'active' : ''}`}
+            onClick={() => setTab('dashboard')}
+          >
+            <BarChart3 size={20} />
+            <span>{tr.tabs.dashboard}</span>
+          </button>
+        )}
 
         <button
           type="button"

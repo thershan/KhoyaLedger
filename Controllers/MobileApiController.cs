@@ -1,6 +1,7 @@
 using KhoyaLedger.Data;
 using KhoyaLedger.Models;
 using KhoyaLedger.Services;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,22 +15,184 @@ public class MobileApiController : ControllerBase
     private readonly IMilkRateService _rateService;
     private readonly ISettlementService _settlementService;
     private readonly IStockService _stockService;
+    private readonly UserManager<ApplicationUser> _userManager;
+    private readonly MobileTokenService _tokenService;
 
     public MobileApiController(
         ApplicationDbContext db,
         IMilkRateService rateService,
         ISettlementService settlementService,
-        IStockService stockService)
+        IStockService stockService,
+        UserManager<ApplicationUser> userManager,
+        MobileTokenService tokenService)
     {
         _db = db;
         _rateService = rateService;
         _settlementService = settlementService;
         _stockService = stockService;
+        _userManager = userManager;
+        _tokenService = tokenService;
     }
+
+    private MobileUserClaims CurrentUser =>
+        (MobileUserClaims)HttpContext.Items["MobileUser"]!;
 
     [HttpGet("ping")]
     public IActionResult Ping() => Ok(new { status = "online", timestamp = DateTime.UtcNow });
 
+    // ==================== AUTH & USERS ====================
+
+    [HttpPost("auth/login")]
+    public async Task<IActionResult> Login([FromBody] MobileLoginDto dto)
+    {
+        if (string.IsNullOrWhiteSpace(dto.UserName) || string.IsNullOrWhiteSpace(dto.Password))
+            return BadRequest(new { message = "Username and password are required." });
+
+        var user = await _userManager.FindByNameAsync(dto.UserName.Trim())
+                   ?? await _userManager.FindByEmailAsync(dto.UserName.Trim());
+
+        if (user == null || !user.IsActive)
+            return Unauthorized(new { message = "Invalid username or password." });
+
+        var valid = await _userManager.CheckPasswordAsync(user, dto.Password);
+        if (!valid)
+            return Unauthorized(new { message = "Invalid username or password." });
+
+        var roles = await _userManager.GetRolesAsync(user);
+        var role = roles.Contains("Owner") ? "Owner" : (roles.FirstOrDefault() ?? "Collector");
+
+        var token = _tokenService.CreateToken(
+            user.Id,
+            user.UserName ?? dto.UserName,
+            string.IsNullOrWhiteSpace(user.DisplayName) ? (user.UserName ?? "User") : user.DisplayName,
+            role
+        );
+
+        return Ok(new
+        {
+            token,
+            user = new
+            {
+                id = user.Id,
+                userName = user.UserName,
+                displayName = user.DisplayName,
+                role
+            }
+        });
+    }
+
+    [MobileAuthorize]
+    [HttpGet("auth/me")]
+    public IActionResult Me()
+    {
+        var u = CurrentUser;
+        return Ok(new { id = u.UserId, userName = u.UserName, displayName = u.DisplayName, role = u.Role });
+    }
+
+    [MobileAuthorize("Owner")]
+    [HttpGet("auth/users")]
+    public async Task<IActionResult> GetUsers()
+    {
+        var users = await _userManager.Users.OrderBy(u => u.UserName).ToListAsync();
+        var result = new List<object>();
+        foreach (var u in users)
+        {
+            var roles = await _userManager.GetRolesAsync(u);
+            result.Add(new
+            {
+                u.Id,
+                u.UserName,
+                u.DisplayName,
+                u.IsActive,
+                role = roles.Contains("Owner") ? "Owner" : (roles.FirstOrDefault() ?? "Collector")
+            });
+        }
+        return Ok(result);
+    }
+
+    [MobileAuthorize("Owner")]
+    [HttpPost("auth/users")]
+    public async Task<IActionResult> CreateUser([FromBody] CreateMobileUserDto dto)
+    {
+        if (string.IsNullOrWhiteSpace(dto.UserName) || string.IsNullOrWhiteSpace(dto.Password))
+            return BadRequest(new { message = "Username and password are required." });
+
+        var role = string.Equals(dto.Role, "Owner", StringComparison.OrdinalIgnoreCase) ? "Owner" : "Collector";
+        var existing = await _userManager.FindByNameAsync(dto.UserName.Trim());
+        if (existing != null)
+            return BadRequest(new { message = $"User '{dto.UserName}' already exists." });
+
+        var user = new ApplicationUser
+        {
+            UserName = dto.UserName.Trim(),
+            Email = dto.UserName.Contains('@') ? dto.UserName.Trim() : $"{dto.UserName.Trim()}@khoya.local",
+            DisplayName = string.IsNullOrWhiteSpace(dto.DisplayName) ? dto.UserName.Trim() : dto.DisplayName.Trim(),
+            IsActive = true,
+            EmailConfirmed = true
+        };
+
+        var res = await _userManager.CreateAsync(user, dto.Password);
+        if (!res.Succeeded)
+            return BadRequest(new { message = string.Join("; ", res.Errors.Select(e => e.Description)) });
+
+        await _userManager.AddToRoleAsync(user, role);
+
+        return Ok(new { user.Id, user.UserName, user.DisplayName, user.IsActive, role });
+    }
+
+    [MobileAuthorize("Owner")]
+    [HttpDelete("auth/users/{id}")]
+    public async Task<IActionResult> DeleteUser(string id)
+    {
+        if (CurrentUser.UserId == id)
+            return BadRequest(new { message = "You cannot delete your own active account." });
+
+        var user = await _userManager.FindByIdAsync(id);
+        if (user == null) return NotFound(new { message = "User not found." });
+
+        user.IsActive = false;
+        await _userManager.UpdateAsync(user);
+        return Ok(new { message = "User deactivated." });
+    }
+
+    [MobileAuthorize]
+    [HttpPost("auth/change-password")]
+    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordDto dto)
+    {
+        if (string.IsNullOrWhiteSpace(dto.CurrentPassword) || string.IsNullOrWhiteSpace(dto.NewPassword))
+            return BadRequest(new { message = "Current and new password are required." });
+
+        var user = await _userManager.FindByIdAsync(CurrentUser.UserId);
+        if (user == null) return NotFound(new { message = "User not found." });
+
+        var res = await _userManager.ChangePasswordAsync(user, dto.CurrentPassword, dto.NewPassword);
+        if (!res.Succeeded)
+            return BadRequest(new { message = string.Join("; ", res.Errors.Select(e => e.Description)) });
+
+        return Ok(new { message = "Password changed successfully." });
+    }
+
+    [MobileAuthorize("Owner")]
+    [HttpPost("auth/users/{id}/reset-password")]
+    public async Task<IActionResult> ResetUserPassword(string id, [FromBody] ResetPasswordDto dto)
+    {
+        if (string.IsNullOrWhiteSpace(dto.NewPassword))
+            return BadRequest(new { message = "New password is required." });
+
+        var user = await _userManager.FindByIdAsync(id);
+        if (user == null) return NotFound(new { message = "User not found." });
+
+        var token = await _userManager.GeneratePasswordResetTokenAsync(user);
+        var res = await _userManager.ResetPasswordAsync(user, token, dto.NewPassword);
+        if (!res.Succeeded)
+            return BadRequest(new { message = string.Join("; ", res.Errors.Select(e => e.Description)) });
+
+        return Ok(new { message = $"Password updated for {user.UserName}." });
+    }
+
+    // ==================== DASHBOARD (OWNER ONLY - P&L & FINANCIALS) ====================
+
+    [MobileAuthorize("Owner")]
     [HttpGet("dashboard")]
     public async Task<IActionResult> GetDashboard()
     {
@@ -50,6 +213,10 @@ public class MobileApiController : ControllerBase
 
         var khoyaStock = await _stockService.GetCurrentStockKgAsync();
         var totalReceivables = await _db.Sales.SumAsync(s => (decimal?)s.OutstandingAmount) ?? 0m;
+        var totalSalesRevenue = await _db.Sales.SumAsync(s => (decimal?)s.TotalAmount) ?? 0m;
+        var totalProductionCost = await _db.ProductionBatches.SumAsync(b => (decimal?)b.TotalCostRs) ?? 0m;
+        var totalMilkSpend = await _db.MilkCollections.Where(c => c.Status == CollectionStatus.Posted).SumAsync(c => (decimal?)c.GrossMilkValue) ?? 0m;
+        var estimatedNetProfit = Math.Round(totalSalesRevenue - totalMilkSpend - totalProductionCost, 2, MidpointRounding.AwayFromZero);
 
         var recentBatches = await _db.ProductionBatches
             .OrderByDescending(b => b.Id)
@@ -80,15 +247,22 @@ public class MobileApiController : ControllerBase
             totalMilkPayable,
             khoyaStock,
             totalReceivables,
+            totalSalesRevenue,
+            totalMilkSpend,
+            totalProductionCost,
+            estimatedNetProfit,
             recentBatches
         });
     }
 
     // ==================== FARMERS ====================
 
+    [MobileAuthorize]
     [HttpGet("farmers")]
     public async Task<IActionResult> GetFarmers()
     {
+        var isOwner = string.Equals(CurrentUser.Role, "Owner", StringComparison.OrdinalIgnoreCase);
+
         var farmers = await _db.Farmers
             .Where(f => f.IsActive)
             .OrderBy(f => f.FarmerCode)
@@ -100,14 +274,15 @@ public class MobileApiController : ControllerBase
                 f.Village,
                 mobile = f.Mobile,
                 milkType = f.MilkType.ToString(),
-                f.AdvanceBalance,
-                f.MilkPayable
+                advanceBalance = isOwner ? f.AdvanceBalance : 0m,
+                milkPayable = isOwner ? f.MilkPayable : 0m
             })
             .ToListAsync();
 
         return Ok(farmers);
     }
 
+    [MobileAuthorize("Owner")]
     [HttpPost("farmers")]
     public async Task<IActionResult> CreateFarmer([FromBody] CreateFarmerDto dto)
     {
@@ -149,8 +324,22 @@ public class MobileApiController : ControllerBase
         });
     }
 
+    [MobileAuthorize("Owner")]
+    [HttpDelete("farmers/{id}")]
+    public async Task<IActionResult> DeleteFarmer(int id)
+    {
+        var farmer = await _db.Farmers.FindAsync(id);
+        if (farmer == null) return NotFound(new { message = "Farmer not found." });
+
+        farmer.IsActive = false;
+        farmer.UpdatedAt = DateTimeOffset.UtcNow;
+        await _db.SaveChangesAsync();
+        return Ok(new { message = $"Farmer #{farmer.FarmerCode} removed." });
+    }
+
     // ==================== MILK COLLECTION ====================
 
+    [MobileAuthorize]
     [HttpGet("rate-preview")]
     public async Task<IActionResult> PreviewRate([FromQuery] string milkType, [FromQuery] decimal fat)
     {
@@ -170,11 +359,15 @@ public class MobileApiController : ControllerBase
         });
     }
 
+    [MobileAuthorize]
     [HttpPost("collections")]
     public async Task<IActionResult> SaveCollection([FromBody] MobileCollectionDto dto)
     {
         var farmer = await _db.Farmers.FindAsync(dto.FarmerId);
         if (farmer == null) return NotFound(new { message = "Farmer not found." });
+
+        var isOwner = string.Equals(CurrentUser.Role, "Owner", StringComparison.OrdinalIgnoreCase);
+        var autoPost = isOwner && dto.AutoPost;
 
         var date = dto.Date ?? DateOnly.FromDateTime(DateTime.Today);
         if (!Enum.TryParse<Shift>(dto.Shift, true, out var shift))
@@ -198,15 +391,15 @@ public class MobileApiController : ControllerBase
             AppliedRate = rate,
             GrossMilkValue = grossValue,
             ReceiptNumber = receiptNumber,
-            Status = dto.AutoPost ? CollectionStatus.Posted : CollectionStatus.Pending,
-            PostedAt = dto.AutoPost ? DateTimeOffset.UtcNow : null,
-            PostedByUserId = dto.AutoPost ? "mobile-app" : null,
-            CollectedByUserId = "mobile-app"
+            Status = autoPost ? CollectionStatus.Posted : CollectionStatus.Pending,
+            PostedAt = autoPost ? DateTimeOffset.UtcNow : null,
+            PostedByUserId = autoPost ? CurrentUser.UserId : null,
+            CollectedByUserId = CurrentUser.UserId
         };
 
         _db.MilkCollections.Add(collection);
 
-        if (dto.AutoPost)
+        if (autoPost)
         {
             farmer.MilkPayable = Math.Round(farmer.MilkPayable + grossValue, 2, MidpointRounding.AwayFromZero);
             farmer.UpdatedAt = DateTimeOffset.UtcNow;
@@ -229,6 +422,7 @@ public class MobileApiController : ControllerBase
         });
     }
 
+    [MobileAuthorize("Owner")]
     [HttpPost("collections/{id}/post")]
     public async Task<IActionResult> PostCollection(int id)
     {
@@ -238,7 +432,7 @@ public class MobileApiController : ControllerBase
 
         col.Status = CollectionStatus.Posted;
         col.PostedAt = DateTimeOffset.UtcNow;
-        col.PostedByUserId = "mobile-app";
+        col.PostedByUserId = CurrentUser.UserId;
         if (col.Farmer != null)
         {
             col.Farmer.MilkPayable = Math.Round(col.Farmer.MilkPayable + col.GrossMilkValue, 2, MidpointRounding.AwayFromZero);
@@ -249,6 +443,29 @@ public class MobileApiController : ControllerBase
         return Ok(new { id = col.Id, status = col.Status.ToString() });
     }
 
+    [MobileAuthorize("Owner")]
+    [HttpDelete("collections/{id}")]
+    public async Task<IActionResult> DeleteCollection(int id)
+    {
+        var col = await _db.MilkCollections.Include(c => c.Farmer).FirstOrDefaultAsync(c => c.Id == id);
+        if (col == null) return NotFound(new { message = "Collection not found." });
+
+        var isSettled = await _db.SettlementCollections.AnyAsync(sc => sc.CollectionId == id);
+        if (isSettled)
+            return BadRequest(new { message = "Cannot delete: this collection is already included in a settlement." });
+
+        if (col.Status == CollectionStatus.Posted && col.Farmer != null)
+        {
+            col.Farmer.MilkPayable = Math.Max(0m, Math.Round(col.Farmer.MilkPayable - col.GrossMilkValue, 2, MidpointRounding.AwayFromZero));
+            col.Farmer.UpdatedAt = DateTimeOffset.UtcNow;
+        }
+
+        _db.MilkCollections.Remove(col);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = $"Slip {col.ReceiptNumber} deleted." });
+    }
+
+    [MobileAuthorize]
     [HttpGet("collections/today")]
     public async Task<IActionResult> GetTodayCollections([FromQuery] string? shift)
     {
@@ -280,8 +497,9 @@ public class MobileApiController : ControllerBase
         return Ok(list);
     }
 
-    // ==================== ADVANCES ====================
+    // ==================== ADVANCES (OWNER ONLY) ====================
 
+    [MobileAuthorize("Owner")]
     [HttpGet("advances")]
     public async Task<IActionResult> GetAdvances([FromQuery] int? farmerId)
     {
@@ -309,6 +527,7 @@ public class MobileApiController : ControllerBase
         return Ok(list);
     }
 
+    [MobileAuthorize("Owner")]
     [HttpPost("advances")]
     public async Task<IActionResult> CreateAdvance([FromBody] CreateAdvanceDto dto)
     {
@@ -330,7 +549,7 @@ public class MobileApiController : ControllerBase
             RecoveryType = recType,
             RecoveryValue = dto.RecoveryValue,
             Notes = dto.Notes,
-            PostedByUserId = "mobile-app",
+            PostedByUserId = CurrentUser.UserId,
             PostedAt = DateTimeOffset.UtcNow
         };
 
@@ -350,8 +569,30 @@ public class MobileApiController : ControllerBase
         });
     }
 
-    // ==================== PRODUCTION & STOCK ====================
+    [MobileAuthorize("Owner")]
+    [HttpDelete("advances/{id}")]
+    public async Task<IActionResult> DeleteAdvance(int id)
+    {
+        var adv = await _db.Advances.Include(a => a.Farmer).FirstOrDefaultAsync(a => a.Id == id);
+        if (adv == null) return NotFound(new { message = "Advance entry not found." });
 
+        if (adv.Farmer != null)
+        {
+            if (adv.Type == AdvanceType.Disbursement)
+                adv.Farmer.AdvanceBalance = Math.Max(0m, Math.Round(adv.Farmer.AdvanceBalance - adv.Amount, 2, MidpointRounding.AwayFromZero));
+            else if (adv.Type == AdvanceType.DirectRepayment)
+                adv.Farmer.AdvanceBalance = Math.Round(adv.Farmer.AdvanceBalance + adv.Amount, 2, MidpointRounding.AwayFromZero);
+            adv.Farmer.UpdatedAt = DateTimeOffset.UtcNow;
+        }
+
+        _db.Advances.Remove(adv);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Advance entry deleted." });
+    }
+
+    // ==================== PRODUCTION & STOCK (OWNER ONLY) ====================
+
+    [MobileAuthorize("Owner")]
     [HttpGet("batches")]
     public async Task<IActionResult> GetBatches()
     {
@@ -380,6 +621,7 @@ public class MobileApiController : ControllerBase
         return Ok(new { currentStock, batches });
     }
 
+    [MobileAuthorize("Owner")]
     [HttpPost("batches")]
     public async Task<IActionResult> CreateAndPostBatch([FromBody] CreateBatchDto dto)
     {
@@ -404,13 +646,13 @@ public class MobileApiController : ControllerBase
             YieldPercent = yieldPercent,
             Status = BatchStatus.Posted,
             PostedAt = DateTimeOffset.UtcNow,
-            PostedByUserId = "mobile-app"
+            PostedByUserId = CurrentUser.UserId
         };
 
         _db.ProductionBatches.Add(batch);
         await _db.SaveChangesAsync();
 
-        await _stockService.PostProductionAsync(batch.Id, "mobile-app");
+        await _stockService.PostProductionAsync(batch.Id, CurrentUser.UserId);
         var newStock = await _stockService.GetCurrentStockKgAsync();
 
         return Ok(new
@@ -423,8 +665,27 @@ public class MobileApiController : ControllerBase
         });
     }
 
-    // ==================== CUSTOMERS & SALES ====================
+    [MobileAuthorize("Owner")]
+    [HttpDelete("batches/{id}")]
+    public async Task<IActionResult> DeleteBatch(int id)
+    {
+        var batch = await _db.ProductionBatches.FindAsync(id);
+        if (batch == null) return NotFound(new { message = "Batch not found." });
 
+        var hasSales = await _db.Sales.AnyAsync(s => s.BatchId == id);
+        if (hasSales)
+            return BadRequest(new { message = "Cannot delete: sales invoices are linked to this batch." });
+
+        var movements = await _db.KhoyaStockMovements.Where(m => m.BatchId == id).ToListAsync();
+        _db.KhoyaStockMovements.RemoveRange(movements);
+        _db.ProductionBatches.Remove(batch);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = $"Batch {batch.BatchNumber} deleted." });
+    }
+
+    // ==================== CUSTOMERS & SALES (OWNER ONLY) ====================
+
+    [MobileAuthorize("Owner")]
     [HttpGet("customers")]
     public async Task<IActionResult> GetCustomers()
     {
@@ -442,6 +703,27 @@ public class MobileApiController : ControllerBase
         return Ok(customers);
     }
 
+    [MobileAuthorize("Owner")]
+    [HttpPost("customers")]
+    public async Task<IActionResult> CreateCustomer([FromBody] CreateCustomerDto dto)
+    {
+        if (string.IsNullOrWhiteSpace(dto.Name))
+            return BadRequest(new { message = "Customer name is required." });
+
+        var customer = new Customer
+        {
+            Name = dto.Name.Trim(),
+            Mobile = dto.Mobile?.Trim() ?? string.Empty,
+            Address = dto.Address?.Trim() ?? string.Empty,
+            IsActive = true,
+            CreatedAt = DateTimeOffset.UtcNow
+        };
+        _db.Customers.Add(customer);
+        await _db.SaveChangesAsync();
+        return Ok(new { customer.Id, customer.Name, customer.Mobile, customer.Address });
+    }
+
+    [MobileAuthorize("Owner")]
     [HttpGet("sales")]
     public async Task<IActionResult> GetSales()
     {
@@ -467,6 +749,7 @@ public class MobileApiController : ControllerBase
         return Ok(sales);
     }
 
+    [MobileAuthorize("Owner")]
     [HttpPost("sales")]
     public async Task<IActionResult> CreateAndDispatchSale([FromBody] CreateSaleDto dto)
     {
@@ -504,7 +787,7 @@ public class MobileApiController : ControllerBase
         _db.Sales.Add(sale);
         await _db.SaveChangesAsync();
 
-        await _stockService.PostSaleDispatchAsync(sale.Id, "mobile-app");
+        await _stockService.PostSaleDispatchAsync(sale.Id, CurrentUser.UserId);
 
         return Ok(new
         {
@@ -515,6 +798,7 @@ public class MobileApiController : ControllerBase
         });
     }
 
+    [MobileAuthorize("Owner")]
     [HttpPost("sales/{id}/pay")]
     public async Task<IActionResult> PaySale(int id, [FromBody] PaymentDto dto)
     {
@@ -531,7 +815,7 @@ public class MobileApiController : ControllerBase
             Amount = dto.Amount,
             Mode = mode,
             Notes = dto.Notes,
-            PostedByUserId = "mobile-app",
+            PostedByUserId = CurrentUser.UserId,
             PostedAt = DateTimeOffset.UtcNow
         };
 
@@ -544,8 +828,25 @@ public class MobileApiController : ControllerBase
         return Ok(new { sale.Id, amountReceived = sale.PaidAmount, sale.OutstandingAmount, status = sale.Status.ToString() });
     }
 
-    // ==================== SETTLEMENTS ====================
+    [MobileAuthorize("Owner")]
+    [HttpDelete("sales/{id}")]
+    public async Task<IActionResult> DeleteSale(int id)
+    {
+        var sale = await _db.Sales.FindAsync(id);
+        if (sale == null) return NotFound(new { message = "Sale not found." });
 
+        var payments = await _db.SalePayments.Where(p => p.SaleId == id).ToListAsync();
+        var movements = await _db.KhoyaStockMovements.Where(m => m.SaleId == id).ToListAsync();
+        _db.SalePayments.RemoveRange(payments);
+        _db.KhoyaStockMovements.RemoveRange(movements);
+        _db.Sales.Remove(sale);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = $"Invoice {sale.InvoiceNumber} deleted and stock restored." });
+    }
+
+    // ==================== SETTLEMENTS (OWNER ONLY) ====================
+
+    [MobileAuthorize("Owner")]
     [HttpGet("settlements")]
     public async Task<IActionResult> GetSettlements()
     {
@@ -572,6 +873,7 @@ public class MobileApiController : ControllerBase
         return Ok(settlements);
     }
 
+    [MobileAuthorize("Owner")]
     [HttpGet("settlements/preview")]
     public async Task<IActionResult> PreviewSettlement([FromQuery] int farmerId, [FromQuery] DateOnly fromDate, [FromQuery] DateOnly toDate)
     {
@@ -591,6 +893,7 @@ public class MobileApiController : ControllerBase
         });
     }
 
+    [MobileAuthorize("Owner")]
     [HttpPost("settlements/post")]
     public async Task<IActionResult> PostSettlement([FromBody] SettlementRequestDto dto)
     {
@@ -599,7 +902,7 @@ public class MobileApiController : ControllerBase
         _db.FarmerSettlements.Add(draft);
         await _db.SaveChangesAsync();
 
-        await _settlementService.PostSettlementAsync(draft.Id, "mobile-app");
+        await _settlementService.PostSettlementAsync(draft.Id, CurrentUser.UserId);
         return Ok(new
         {
             draft.Id,
@@ -610,15 +913,41 @@ public class MobileApiController : ControllerBase
         });
     }
 
+    [MobileAuthorize("Owner")]
     [HttpPost("settlements/{id}/pay")]
     public async Task<IActionResult> PaySettlement(int id, [FromBody] PaymentDto dto)
     {
         if (!Enum.TryParse<PaymentMode>(dto.Mode, true, out var mode))
             mode = PaymentMode.Cash;
 
-        await _settlementService.RecordPaymentAsync(id, dto.Amount, mode, "mobile-app", DateOnly.FromDateTime(DateTime.Today), dto.Notes);
+        await _settlementService.RecordPaymentAsync(id, dto.Amount, mode, CurrentUser.UserId, DateOnly.FromDateTime(DateTime.Today), dto.Notes);
         return Ok(new { message = "Payment recorded." });
     }
+}
+
+public class MobileLoginDto
+{
+    public string UserName { get; set; } = string.Empty;
+    public string Password { get; set; } = string.Empty;
+}
+
+public class CreateMobileUserDto
+{
+    public string UserName { get; set; } = string.Empty;
+    public string Password { get; set; } = string.Empty;
+    public string? DisplayName { get; set; }
+    public string Role { get; set; } = "Collector";
+}
+
+public class ChangePasswordDto
+{
+    public string CurrentPassword { get; set; } = string.Empty;
+    public string NewPassword { get; set; } = string.Empty;
+}
+
+public class ResetPasswordDto
+{
+    public string NewPassword { get; set; } = string.Empty;
 }
 
 public class CreateFarmerDto
@@ -628,6 +957,13 @@ public class CreateFarmerDto
     public string? Village { get; set; }
     public string? Mobile { get; set; }
     public string MilkType { get; set; } = "Buffalo";
+}
+
+public class CreateCustomerDto
+{
+    public string Name { get; set; } = string.Empty;
+    public string? Mobile { get; set; }
+    public string? Address { get; set; }
 }
 
 public class MobileCollectionDto

@@ -17,16 +17,18 @@ const TOKEN_KEY = 'khoya_auth_token';
 const USER_KEY = 'khoya_auth_user';
 const OFFLINE_MODE_KEY = 'khoya_offline_mode';
 
+const CLOUD_SERVER_URL = 'https://khoyaledger-2.onrender.com';
+
 function detectDefaultServerUrl(): string {
   const saved = localStorage.getItem(SERVER_URL_KEY);
-  if (saved) return saved;
+  if (saved && saved !== 'http://localhost:5000') return saved;
   if (typeof window !== 'undefined' && window.location.protocol.startsWith('http') && window.location.port !== '5173' && window.location.hostname !== 'localhost') {
     return window.location.origin;
   }
   if (typeof window !== 'undefined' && window.location.port === '5000') {
     return window.location.origin;
   }
-  return 'http://localhost:5000';
+  return CLOUD_SERVER_URL;
 }
 
 class ApiClient {

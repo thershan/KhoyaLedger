@@ -298,11 +298,15 @@ export const SettingsTab: React.FC<Props> = ({
         />
 
         <div className="chip-row" style={{ marginBottom: 10, marginTop: 0 }}>
+          <button
+            type="button"
+            className="chip-btn"
+            onClick={() => setUrlInput('https://khoyaledger-2.onrender.com')}
+          >
+            Cloud Server (Render)
+          </button>
           <button type="button" className="chip-btn" onClick={() => setUrlInput('http://localhost:5000')}>
             localhost:5000
-          </button>
-          <button type="button" className="chip-btn" onClick={() => setUrlInput('http://192.168.1.5:5000')}>
-            Shop Wi-Fi IP
           </button>
         </div>
 

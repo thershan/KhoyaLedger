@@ -1,3 +1,4 @@
+import { localDb } from './localDb';
 import {
   AuthUser,
   CollectionSlip,
@@ -14,11 +15,15 @@ import {
 const SERVER_URL_KEY = 'khoya_server_url';
 const TOKEN_KEY = 'khoya_auth_token';
 const USER_KEY = 'khoya_auth_user';
+const OFFLINE_MODE_KEY = 'khoya_offline_mode';
 
 function detectDefaultServerUrl(): string {
   const saved = localStorage.getItem(SERVER_URL_KEY);
   if (saved) return saved;
-  if (typeof window !== 'undefined' && window.location.protocol.startsWith('http') && window.location.port !== '5173') {
+  if (typeof window !== 'undefined' && window.location.protocol.startsWith('http') && window.location.port !== '5173' && window.location.hostname !== 'localhost') {
+    return window.location.origin;
+  }
+  if (typeof window !== 'undefined' && window.location.port === '5000') {
     return window.location.origin;
   }
   return 'http://localhost:5000';
@@ -27,7 +32,13 @@ function detectDefaultServerUrl(): string {
 class ApiClient {
   public serverUrl: string = detectDefaultServerUrl();
   public isOnline = false;
+  public offlineMode: boolean = localStorage.getItem(OFFLINE_MODE_KEY) === 'true';
   public onUnauthorized?: () => void;
+
+  setOfflineMode(enabled: boolean) {
+    this.offlineMode = enabled;
+    localStorage.setItem(OFFLINE_MODE_KEY, String(enabled));
+  }
 
   getToken(): string | null {
     return localStorage.getItem(TOKEN_KEY);
@@ -91,6 +102,10 @@ class ApiClient {
   }
 
   async ping(): Promise<boolean> {
+    if (this.offlineMode) {
+      this.isOnline = true;
+      return true;
+    }
     try {
       const res = await this.request<{ status: string }>('/api/mobile/ping');
       this.isOnline = res.status === 'online';
@@ -102,6 +117,11 @@ class ApiClient {
   }
 
   async login(userName: string, password: string): Promise<{ token: string; user: AuthUser }> {
+    if (this.offlineMode) {
+      const res = localDb.login(userName, password);
+      this.saveAuth(res.token, res.user);
+      return res;
+    }
     const res = await this.request<{ token: string; user: AuthUser }>('/api/mobile/auth/login', {
       method: 'POST',
       body: JSON.stringify({ userName, password }),
@@ -111,6 +131,7 @@ class ApiClient {
   }
 
   async getUsers(): Promise<StaffUser[]> {
+    if (this.offlineMode) return localDb.getUsers();
     return this.request<StaffUser[]>('/api/mobile/auth/users');
   }
 
@@ -120,6 +141,7 @@ class ApiClient {
     displayName: string;
     role: 'Owner' | 'Collector';
   }): Promise<StaffUser> {
+    if (this.offlineMode) return localDb.createUser(payload);
     return this.request<StaffUser>('/api/mobile/auth/users', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -127,10 +149,16 @@ class ApiClient {
   }
 
   async deleteUser(id: string): Promise<void> {
+    if (this.offlineMode) return localDb.deleteUser(id);
     await this.request(`/api/mobile/auth/users/${id}`, { method: 'DELETE' });
   }
 
   async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    if (this.offlineMode) {
+      const u = this.getSavedUser();
+      if (!u) throw new Error('Not logged in');
+      return localDb.changePassword(u.id, currentPassword, newPassword);
+    }
     await this.request('/api/mobile/auth/change-password', {
       method: 'POST',
       body: JSON.stringify({ currentPassword, newPassword }),
@@ -138,6 +166,7 @@ class ApiClient {
   }
 
   async resetUserPassword(id: string, newPassword: string): Promise<void> {
+    if (this.offlineMode) return localDb.resetUserPassword(id, newPassword);
     await this.request(`/api/mobile/auth/users/${id}/reset-password`, {
       method: 'POST',
       body: JSON.stringify({ newPassword }),
@@ -145,10 +174,12 @@ class ApiClient {
   }
 
   async getDashboard(): Promise<DashboardStats> {
+    if (this.offlineMode) return localDb.getDashboard();
     return this.request<DashboardStats>('/api/mobile/dashboard');
   }
 
   async getFarmers(): Promise<Farmer[]> {
+    if (this.offlineMode) return localDb.getFarmers(this.getSavedUser()?.role === 'Owner');
     return this.request<Farmer[]>('/api/mobile/farmers');
   }
 
@@ -159,6 +190,7 @@ class ApiClient {
     mobile: string;
     milkType: string;
   }): Promise<Farmer> {
+    if (this.offlineMode) return localDb.createFarmer(payload);
     return this.request<Farmer>('/api/mobile/farmers', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -166,10 +198,12 @@ class ApiClient {
   }
 
   async deleteFarmer(id: number): Promise<void> {
+    if (this.offlineMode) return localDb.deleteFarmer(id);
     await this.request(`/api/mobile/farmers/${id}`, { method: 'DELETE' });
   }
 
   async previewRate(milkType: string, fat: number): Promise<{ rate: number; slabId: number | null }> {
+    if (this.offlineMode) return localDb.previewRate(milkType, fat);
     const q = new URLSearchParams({ milkType, fat: String(fat) });
     return this.request(`/api/mobile/rate-preview?${q.toString()}`);
   }
@@ -181,6 +215,7 @@ class ApiClient {
     shift: string;
     autoPost: boolean;
   }): Promise<CollectionSlip> {
+    if (this.offlineMode) return localDb.saveCollection(payload);
     return this.request<CollectionSlip>('/api/mobile/collections', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -188,14 +223,17 @@ class ApiClient {
   }
 
   async postCollection(id: number): Promise<void> {
+    if (this.offlineMode) return localDb.postCollection(id);
     await this.request(`/api/mobile/collections/${id}/post`, { method: 'POST' });
   }
 
   async deleteCollection(id: number): Promise<void> {
+    if (this.offlineMode) return localDb.deleteCollection(id);
     await this.request(`/api/mobile/collections/${id}`, { method: 'DELETE' });
   }
 
   async getTodayCollections(shift = ''): Promise<CollectionSlip[]> {
+    if (this.offlineMode) return localDb.getTodayCollections(shift);
     const q = shift ? `?shift=${encodeURIComponent(shift)}` : '';
     return this.request<CollectionSlip[]>(`/api/mobile/collections/today${q}`);
   }
@@ -208,6 +246,7 @@ class ApiClient {
     recoveryValue?: number;
     notes?: string;
   }): Promise<{ id: number; farmerBalance: number }> {
+    if (this.offlineMode) return localDb.createAdvance(payload);
     return this.request('/api/mobile/advances', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -215,6 +254,7 @@ class ApiClient {
   }
 
   async getBatches(): Promise<{ currentStock: number; batches: ProductionBatch[] }> {
+    if (this.offlineMode) return localDb.getBatches();
     return this.request('/api/mobile/batches');
   }
 
@@ -226,6 +266,7 @@ class ApiClient {
     transportCostRs: number;
     otherCostRs: number;
   }): Promise<{ id: number; batchNumber: string; yieldPercent: number; costPerKg: number; currentStock: number }> {
+    if (this.offlineMode) return localDb.createBatch(payload);
     return this.request('/api/mobile/batches', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -233,14 +274,17 @@ class ApiClient {
   }
 
   async deleteBatch(id: number): Promise<void> {
+    if (this.offlineMode) return localDb.deleteBatch(id);
     await this.request(`/api/mobile/batches/${id}`, { method: 'DELETE' });
   }
 
   async getCustomers(): Promise<Customer[]> {
+    if (this.offlineMode) return localDb.getCustomers();
     return this.request<Customer[]>('/api/mobile/customers');
   }
 
   async createCustomer(payload: { name: string; mobile: string; address: string }): Promise<Customer> {
+    if (this.offlineMode) return localDb.createCustomer(payload);
     return this.request<Customer>('/api/mobile/customers', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -248,6 +292,7 @@ class ApiClient {
   }
 
   async getSales(): Promise<SaleItem[]> {
+    if (this.offlineMode) return localDb.getSales();
     return this.request<SaleItem[]>('/api/mobile/sales');
   }
 
@@ -256,6 +301,7 @@ class ApiClient {
     quantityKg: number;
     pricePerKg: number;
   }): Promise<{ id: number; invoiceNumber: string; totalAmount: number; currentStock: number }> {
+    if (this.offlineMode) return localDb.createSale(payload);
     return this.request('/api/mobile/sales', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -263,6 +309,7 @@ class ApiClient {
   }
 
   async paySale(id: number, amount: number, mode: string): Promise<void> {
+    if (this.offlineMode) return localDb.paySale(id, amount);
     await this.request(`/api/mobile/sales/${id}/pay`, {
       method: 'POST',
       body: JSON.stringify({ amount, mode }),
@@ -270,14 +317,17 @@ class ApiClient {
   }
 
   async deleteSale(id: number): Promise<void> {
+    if (this.offlineMode) return localDb.deleteSale(id);
     await this.request(`/api/mobile/sales/${id}`, { method: 'DELETE' });
   }
 
   async getSettlements(): Promise<SettlementItem[]> {
+    if (this.offlineMode) return localDb.getSettlements();
     return this.request<SettlementItem[]>('/api/mobile/settlements');
   }
 
   async previewSettlement(farmerId: number, fromDate: string, toDate: string): Promise<SettlementPreview> {
+    if (this.offlineMode) return localDb.previewSettlement(farmerId, fromDate, toDate);
     const q = new URLSearchParams({
       farmerId: String(farmerId),
       fromDate,
@@ -287,6 +337,7 @@ class ApiClient {
   }
 
   async postSettlement(farmerId: number, fromDate: string, toDate: string): Promise<SettlementItem> {
+    if (this.offlineMode) return localDb.postSettlement(farmerId, fromDate, toDate);
     return this.request<SettlementItem>('/api/mobile/settlements/post', {
       method: 'POST',
       body: JSON.stringify({ farmerId, fromDate, toDate }),
@@ -294,6 +345,7 @@ class ApiClient {
   }
 
   async paySettlement(id: number, amount: number, mode: string): Promise<void> {
+    if (this.offlineMode) return localDb.paySettlement(id, amount);
     await this.request(`/api/mobile/settlements/${id}/pay`, {
       method: 'POST',
       body: JSON.stringify({ amount, mode }),

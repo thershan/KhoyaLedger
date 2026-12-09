@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, Lock, Milk, Server, ShieldCheck, User } from 'lucide-react';
+import { Eye, EyeOff, Lock, Milk, Server, ShieldCheck, Smartphone, User } from 'lucide-react';
 import { api } from '../api';
 import { AuthUser, Lang } from '../types';
 
@@ -13,6 +13,7 @@ export const LoginScreen: React.FC<Props> = ({ lang, onToggleLang, onLoggedIn })
   const [userName, setUserName] = useState('');
   const [password, setPassword] = useState('');
   const [showPwd, setShowPwd] = useState(false);
+  const [offlineMode, setOfflineMode] = useState(api.offlineMode);
   const [serverUrl, setServerUrl] = useState(api.serverUrl);
   const [showServer, setShowServer] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -23,11 +24,18 @@ export const LoginScreen: React.FC<Props> = ({ lang, onToggleLang, onLoggedIn })
     setError('');
     setLoading(true);
     try {
-      api.setServerUrl(serverUrl);
+      api.setOfflineMode(offlineMode);
+      if (!offlineMode) {
+        api.setServerUrl(serverUrl);
+      }
       const res = await api.login(userName, password);
       onLoggedIn(res.user);
     } catch (err: any) {
-      setError(err.message || 'Login failed');
+      setError(
+        err.message?.includes('fetch')
+          ? 'Cannot reach server. Turn ON "Offline on Phone" below to use without a server, or check Server URL.'
+          : err.message || 'Login failed'
+      );
     } finally {
       setLoading(false);
     }
@@ -46,7 +54,7 @@ export const LoginScreen: React.FC<Props> = ({ lang, onToggleLang, onLoggedIn })
         </button>
       </div>
 
-      <div style={{ textAlign: 'center', marginBottom: 22 }}>
+      <div style={{ textAlign: 'center', marginBottom: 18 }}>
         <div
           className="brand-icon"
           style={{ width: 64, height: 64, borderRadius: 20, margin: '0 auto 12px auto' }}
@@ -64,6 +72,24 @@ export const LoginScreen: React.FC<Props> = ({ lang, onToggleLang, onLoggedIn })
       </div>
 
       <form className="card" onSubmit={handleLogin} style={{ padding: 20 }}>
+        {/* Mode Switch: On-Phone Offline vs Server */}
+        <div className="segment-row" style={{ marginBottom: 14 }}>
+          <button
+            type="button"
+            className={`segment-btn ${offlineMode ? 'active' : ''}`}
+            onClick={() => setOfflineMode(true)}
+          >
+            <Smartphone size={14} /> On-Phone (No Server)
+          </button>
+          <button
+            type="button"
+            className={`segment-btn ${!offlineMode ? 'active' : ''}`}
+            onClick={() => setOfflineMode(false)}
+          >
+            <Server size={14} /> Connect Server
+          </button>
+        </div>
+
         {error && (
           <div
             style={{
@@ -71,7 +97,7 @@ export const LoginScreen: React.FC<Props> = ({ lang, onToggleLang, onLoggedIn })
               color: 'var(--rose)',
               padding: '9px 12px',
               borderRadius: 10,
-              fontSize: 13,
+              fontSize: 12.5,
               fontWeight: 700,
               marginBottom: 12,
             }}
@@ -129,7 +155,37 @@ export const LoginScreen: React.FC<Props> = ({ lang, onToggleLang, onLoggedIn })
           </div>
         </div>
 
-        <button type="submit" className="btn-primary btn-blue" disabled={loading} style={{ marginTop: 6 }}>
+        {!offlineMode && (
+          <div style={{ marginBottom: 12 }}>
+            <button
+              type="button"
+              style={{
+                border: 'none',
+                background: 'transparent',
+                fontSize: 12,
+                color: 'var(--primary)',
+                fontWeight: 700,
+                cursor: 'pointer',
+                marginBottom: 6,
+              }}
+              onClick={() => setShowServer((s) => !s)}
+            >
+              <Server size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+              Server: {serverUrl} (Tap to change)
+            </button>
+            {showServer && (
+              <input
+                type="text"
+                className="input-box"
+                value={serverUrl}
+                onChange={(e) => setServerUrl(e.target.value)}
+                placeholder="https://your-app.onrender.com or http://192.168.1.5:5000"
+              />
+            )}
+          </div>
+        )}
+
+        <button type="submit" className="btn-primary btn-blue" disabled={loading} style={{ marginTop: 4 }}>
           <ShieldCheck size={18} />
           {loading
             ? lang === 'mr'
@@ -140,7 +196,7 @@ export const LoginScreen: React.FC<Props> = ({ lang, onToggleLang, onLoggedIn })
             : 'Sign In'}
         </button>
 
-        {/* Quick Role Reference */}
+        {/* Quick Fill */}
         <div
           style={{
             marginTop: 14,
@@ -178,36 +234,6 @@ export const LoginScreen: React.FC<Props> = ({ lang, onToggleLang, onLoggedIn })
             </button>
           </div>
         </div>
-
-        <div style={{ marginTop: 12, textAlign: 'center' }}>
-          <button
-            type="button"
-            style={{
-              border: 'none',
-              background: 'transparent',
-              fontSize: 12,
-              color: 'var(--primary)',
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
-            onClick={() => setShowServer((s) => !s)}
-          >
-            <Server size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} />
-            {showServer ? 'Hide Server URL' : 'Change Server URL'}
-          </button>
-        </div>
-
-        {showServer && (
-          <div style={{ marginTop: 8 }}>
-            <input
-              type="text"
-              className="input-box"
-              value={serverUrl}
-              onChange={(e) => setServerUrl(e.target.value)}
-              placeholder="http://192.168.1.5:5000"
-            />
-          </div>
-        )}
       </form>
     </div>
   );

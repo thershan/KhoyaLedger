@@ -1,7 +1,7 @@
 {
   "appId": "com.khoyaledger.app",
   "appName": "KhoyaLedger",
-  "webDir": "dist/mobile/browser",
+  "webDir": "dist",
   "server": {
     "androidScheme": "http",
     "cleartext": true

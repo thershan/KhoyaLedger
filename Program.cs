@@ -4,12 +4,39 @@ using KhoyaLedger.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
+AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
+
 var builder = WebApplication.CreateBuilder(args);
 
-// DB - SQLite
-var dbPath = Path.Combine(builder.Environment.ContentRootPath, "khoya.db");
+// DB - Use PostgreSQL if DATABASE_URL is set (for permanent cloud storage), else local SQLite
+var rawDatabaseUrl = Environment.GetEnvironmentVariable("DATABASE_URL")
+                     ?? builder.Configuration.GetConnectionString("DefaultConnection");
+var isPostgres = !string.IsNullOrWhiteSpace(rawDatabaseUrl);
+
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseSqlite($"Data Source={dbPath}"));
+{
+    if (isPostgres)
+    {
+        var connStr = rawDatabaseUrl!;
+        if (connStr.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase) ||
+            connStr.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase))
+        {
+            var uri = new Uri(connStr);
+            var userInfo = uri.UserInfo.Split(':', 2);
+            var user = Uri.UnescapeDataString(userInfo[0]);
+            var pass = userInfo.Length > 1 ? Uri.UnescapeDataString(userInfo[1]) : "";
+            var dbName = uri.AbsolutePath.TrimStart('/');
+            var port = uri.Port > 0 ? uri.Port : 5432;
+            connStr = $"Host={uri.Host};Port={port};Database={dbName};Username={user};Password={pass};SSL Mode=Require;Trust Server Certificate=true";
+        }
+        options.UseNpgsql(connStr);
+    }
+    else
+    {
+        var dbPath = Path.Combine(builder.Environment.ContentRootPath, "khoya.db");
+        options.UseSqlite($"Data Source={dbPath}");
+    }
+});
 
 // Identity
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
@@ -57,7 +84,10 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-    db.Database.Migrate();
+    if (isPostgres)
+        db.Database.EnsureCreated();
+    else
+        db.Database.Migrate();
     await SeedData.InitializeAsync(scope.ServiceProvider);
 }
 

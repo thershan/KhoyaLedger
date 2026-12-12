@@ -3,6 +3,8 @@ using KhoyaLedger.Models;
 using KhoyaLedger.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 
 AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
 
@@ -85,9 +87,22 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
     if (isPostgres)
-        db.Database.EnsureCreated();
+    {
+        var conn = db.Database.GetDbConnection();
+        await conn.OpenAsync();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'AspNetRoles')";
+        var exists = Convert.ToBoolean(await cmd.ExecuteScalarAsync());
+        if (!exists)
+        {
+            var creator = db.GetService<IRelationalDatabaseCreator>();
+            await creator.CreateTablesAsync();
+        }
+    }
     else
+    {
         db.Database.Migrate();
+    }
     await SeedData.InitializeAsync(scope.ServiceProvider);
 }
 

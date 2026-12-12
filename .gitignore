@@ -34,3 +34,6 @@ ehthumbs.db
 Desktop.ini
 $RECYCLE.BIN/
 .DS_Store
+.neon
+node_modules/
+.env.local
